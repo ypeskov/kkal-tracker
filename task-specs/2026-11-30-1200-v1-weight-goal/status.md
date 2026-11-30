@@ -1,8 +1,8 @@
 # Task Status: Weight, weight goal, profile, health metrics and reports in `/api/v1` and in the agent skill
 
 ## Current Phase
-**Phase**: `devops`
-**Assigned to**: `devops-engineer`
+**Phase**: `done`
+**Assigned to**: -
 **Updated**: 2026-11-30
 
 All questions for the user are decided (`requirements.md`, "Decisions" D1–D5); nothing is open for the user.
@@ -70,6 +70,7 @@ The directory name is kept from the first version of the spec (weight goal only)
 | 2026-11-30 | security-review | backend-code-reviewer | Backend review, iteration 3 (delta after the QA follow-ups), clean (no report): frontmatter description 960 characters / 1019 bytes (dev 628 / 683) and the test now also limits bytes; `add-weight` requires `--date` in the client only (handler and route unchanged), `SKILL.md` and docs consistent; `request()` otherwise untouched, `SKILL_VERSION` 2026-11-30; `go vet`, `go test ./...`, `go test -race` on `internal/server`, `internal/skill`, `skills` green; no frontend change, frontend steps skipped |
 | 2026-11-30 | qa-review | security-reviewer | Security re-review of the delta clean (no report): `add-weight` `--date` is required by argparse and checked by `check_date` before any request (missing, `2026-13-01`, `2026-01-01?x=1`, `../../x` → exit 1/2, no request; the date goes in the JSON body only); `request()` unchanged, so the redirect finding (moved to a separate task) is not worse; new `SKILL.md` wording adds no destructive or unrequested action (asks when the local date is unknown; delete and clear still only on explicit request); placeholder intact, no dependency or ignore-rule change; the reworded `settings.ai.description` in the 4 locales is truthful; `internal/skill`, `skills`, `internal/server` tests green |
 | 2026-11-30 | devops | orchestrator | The user stopped the remaining steps and asked for the release: QA iteration 2 (delta) was interrupted and BA acceptance was not run; the delta had passed backend review iteration 3 and security review iteration 2, and `go vet`, `go test ./...`, `tsc` and `npm run lint` are green on the final tree. Follow-up left for a separate task: the skill client forwards `X-API-Key` across redirects |
+| 2026-11-30 | done | orchestrator | Released as v5.19.0 with `deploy.sh`: image `ypeskov/kcal-tracker:5.19.0` rolled out, pod running, the site answers 200; the new routes were not exercised on production with a real key |
 
 ## Review Iterations
 - **Backend review, iteration 1**: 2026-11-30 — clean, no issues required; handed to `frontend-developer`
