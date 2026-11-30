@@ -165,13 +165,13 @@ func (r *WeightHistoryRepositoryImpl) Update(id, userID int, weight float64, rec
 		return nil, err
 	}
 
-	var result sql.Result
+	// Without a date the entry moves to the current time; the time that is written is the one returned
+	writtenAt := time.Now()
 	if recordedAt != nil {
-		result, err = r.db.Exec(query, weight, recordedAt, id, userID)
-	} else {
-		result, err = r.db.Exec(query, weight, time.Now(), id, userID)
+		writtenAt = *recordedAt
 	}
 
+	result, err := r.db.Exec(query, weight, writtenAt, id, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +189,7 @@ func (r *WeightHistoryRepositoryImpl) Update(id, userID int, weight float64, rec
 		ID:         id,
 		UserID:     userID,
 		Weight:     weight,
-		RecordedAt: *recordedAt,
+		RecordedAt: writtenAt,
 	}, nil
 }
 

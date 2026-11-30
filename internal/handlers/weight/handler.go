@@ -1,15 +1,20 @@
 package weight
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
 
+	"ypeskov/kkal-tracker/internal/repositories"
 	weightservice "ypeskov/kkal-tracker/internal/services/weight"
 
 	"github.com/labstack/echo/v5"
 )
+
+// weightEntryNotFound answers an entry that does not exist or belongs to another user
+const weightEntryNotFound = "Weight entry not found"
 
 type Handler struct {
 	weightService weightservice.Servicer
@@ -143,6 +148,9 @@ func (h *Handler) UpdateWeightEntry(c *echo.Context) error {
 
 	entry, err := h.weightService.UpdateWeightEntry(id, userID, req.Weight, recordedAt)
 	if err != nil {
+		if errors.Is(err, repositories.ErrNotFound) {
+			return echo.NewHTTPError(http.StatusNotFound, weightEntryNotFound)
+		}
 		h.logger.Error("Failed to update weight entry", "error", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to update weight entry")
 	}
@@ -163,6 +171,9 @@ func (h *Handler) DeleteWeightEntry(c *echo.Context) error {
 		"user_id", userID)
 
 	if err := h.weightService.DeleteWeightEntry(id, userID); err != nil {
+		if errors.Is(err, repositories.ErrNotFound) {
+			return echo.NewHTTPError(http.StatusNotFound, weightEntryNotFound)
+		}
 		h.logger.Error("Failed to delete weight entry", "error", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "Failed to delete weight entry")
 	}
