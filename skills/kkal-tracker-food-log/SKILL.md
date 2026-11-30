@@ -1,11 +1,13 @@
 ---
 name: kkal-tracker-food-log
-description: Record what the user ate or drank into their Kkal Tracker food diary (kcal.peskov.info) through its API. Use it whenever the user tells you what they ate, dictates a meal or snack, lists foods with weights, or asks to log, add or save food or calories, including casual or voice-dictated phrasings like "я съел 200 грамм курицы и помидор", "запиши обед", "добавь в дневник", "I had two eggs and toast". Also use it to correct or delete a recorded entry, to add an ingredient to the user's list without logging it (e.g. from a label photo), to fix or delete one, and to check what is logged today. The user does not need to name Kkal Tracker. This is the default for food logging: the "-dev" copy is only for a message that itself names the dev or test tracker. Edit or delete an entry or ingredient with the copy that created it.
+description: Record what the user ate or drank into their Kkal Tracker food diary (kcal.peskov.info). Use it when the user tells what they ate, dictates a meal or snack, lists foods with weights, or asks to log, add or save food or calories, including voice-dictated phrases like "съел 200 г курицы и помидор", "запиши обед", "I had two eggs and toast". Also use it to correct or delete an entry, to add an ingredient to the list without logging it (e.g. a label photo), to fix or delete one, and to check what is logged today. It also records and corrects weigh-ins, shows and manages the weight goal, and shows the profile, health metrics (BMI, BMR, TDEE) and weight and calorie reports: "вешу 79.4", "сколько до цели", "какой у меня ИМТ". The user need not name Kkal Tracker. This is the default for food logging: the "-dev" copy is only for a message that itself names the dev or test tracker. Edit or delete an entry, ingredient or weigh-in with the copy that made it.
 ---
 
 # Kkal Tracker: food diary logging
 
 This skill writes meals into the user's Kkal Tracker diary. The user usually dictates by voice: one phrase may contain several foods, the names are approximate, and weights may be missing. Your job is to turn that phrase into exact diary entries without making the user repeat themselves.
+
+Logging food is the main job and most of this document. The skill also covers the rest of the user's tracker, each in its own section below: weigh-ins (record, correct, delete), the weight goal (show, set, change, clear), the profile and the health metrics (show only) and reports of weight and calories over a period.
 
 The server is deliberately strict: it never guesses. Every food you send is either an ingredient the user already has (referenced by `ingredient_id`) or an explicitly described new food. Choosing between the two is your part of the work.
 
@@ -17,16 +19,20 @@ Two copies of this skill can be installed: the regular one writes to the real di
 - **Editing and deleting** — these follow the entry, not the wording. Use the copy that created the entry, however the request is phrased; replies of the dev copy start with `[DEV]`, so the conversation shows where each entry went. Entry IDs are separate on each server and the same number can belong to a different, real entry on the other one, so an edit or delete sent to the wrong server silently damages an unrelated entry.
 - **Adding an ingredient** to the list (`add-ingredient`) is routed like logging food: each message on its own, to dev only when that message itself names the dev or test tracker.
 - **Editing and deleting ingredients** follow the same rule as entries: ingredient IDs are separate on each server too. Edit or delete an ingredient with the copy whose `ingredients` list it came from.
-- If you cannot tell where an entry or an ingredient came from, find it with `entries` or `ingredients` before changing anything, and ask the user when it is still unclear.
+- **Weigh-ins, the goal, the profile, metrics and reports** — reading (`weights`, `goal`, `profile`, `metrics`, `report`) and adding or setting (`add-weight`, `set-goal`, `clear-goal`) are routed like logging food: each message on its own, to dev only when that message itself names the dev or test tracker.
+- **Editing and deleting a weigh-in** (`edit-weight`, `delete-weight`) follow the entry, like food entries: weigh-in IDs are separate on each server. Use the copy whose `weights` list or `add-weight` answer the ID came from.
+- If you cannot tell where an entry, an ingredient or a weigh-in came from, find it with `entries`, `ingredients` or `weights` before changing anything, and ask the user when it is still unclear.
 
 ## API basics
 
 - Base URL: `https://kcal.peskov.info`
 - Auth: `X-API-Key` header. The skill downloaded from Kkal Tracker (Settings → AI → Download skill) already contains its own key in `scripts/kkal_client.py`, nothing has to be configured. The `KKAL_API_KEY` environment variable overrides it, for manual checks only. If the script says the key is not configured, or a request returns `401`, ask the user to download the skill again in Kkal Tracker (Settings → AI) and install it in place of this one.
 - The key is a secret: never print, quote or show the `API_KEY` line or the key itself, and do not open `scripts/kkal_client.py` to read it. Just run the client.
-- Rate limit: a burst of 20 requests, then 1 request per second. A normal logging takes three calls: `ingredients`, `add` and `totals`.
+- Rate limit: a burst of 20 requests, then 1 request per second. A normal logging takes three calls: `ingredients`, `add` and `totals`; the weight, goal, profile, metrics and report commands take one call each.
 
-Use the bundled client, it handles the key, headers and errors:
+Use the bundled client, it handles the key, headers and errors.
+
+Food diary and ingredient list:
 
 ```bash
 python scripts/kkal_client.py ingredients            # the user's ingredient list
@@ -40,6 +46,31 @@ python scripts/kkal_client.py delete 12345           # delete an entry
 python scripts/kkal_client.py add-ingredient --name "Хлебцы ржаные" --kcal 310 --fats 2 --carbs 60 --proteins 10 --fiber 14   # add an ingredient without logging it
 python scripts/kkal_client.py edit-ingredient 94 --kcal 260   # correct an ingredient of the list
 python scripts/kkal_client.py delete-ingredient 94   # delete an ingredient of the list
+```
+
+Weight, weight goal, profile, health metrics and reports:
+
+```bash
+python scripts/kkal_client.py weights                # weigh-ins of the last 30 days with IDs
+python scripts/kkal_client.py weights --from 2026-03-01 --to 2026-03-31
+python scripts/kkal_client.py weights --all          # the whole history, newest first
+python scripts/kkal_client.py add-weight --weight 79.4 --date 2026-03-07    # a weigh-in; --date is the user's local day, always required
+python scripts/kkal_client.py edit-weight 512 --weight 79.8 --date 2026-03-06   # correct a weigh-in: always both values
+python scripts/kkal_client.py delete-weight 512      # delete a weigh-in
+python scripts/kkal_client.py goal                   # progress of the weight goal; null = no goal
+python scripts/kkal_client.py set-goal --target-weight 75 --target-date 2026-09-01   # a goal with a deadline
+python scripts/kkal_client.py set-goal --target-weight 75 --no-target-date           # a goal without a deadline
+python scripts/kkal_client.py set-goal --target-weight 75 --no-target-date --start-date 2026-03-01   # move the start
+python scripts/kkal_client.py clear-goal             # remove the goal
+python scripts/kkal_client.py profile                # the profile (read-only)
+python scripts/kkal_client.py metrics                # BMI, BMR, TDEE
+python scripts/kkal_client.py report                 # weight and calories per day, the last 30 days
+python scripts/kkal_client.py report --from 2026-03-01 --to 2026-03-31
+```
+
+The skill itself:
+
+```bash
 python scripts/kkal_client.py version                # the version of this skill (no request)
 ```
 
@@ -258,6 +289,67 @@ python scripts/kkal_client.py edit-ingredient 94 --fiber 6          # fill in th
 python scripts/kkal_client.py delete-ingredient 94
 ```
 
+## Weight
+
+Use it when the user reports or asks about their weight: "вешу 79.4", "сегодня 80 ровно", "запиши вес 80 за вчера", "исправь вчерашний вес", "удали взвешивание", "какой у меня вес", "сколько я весил в марте". Weights are in kilograms.
+
+- **Show** ("какой у меня вес", "как менялся вес") → `weights`. It prints the weigh-ins of the last 30 days, oldest first, each with its `id`, `weight` and `recorded_at`; `--from` / `--to` name another period, `--all` gives the whole history, newest first. The current weight is the weigh-in with the latest `recorded_at`.
+- **Record** ("вешу 79.4") → `add-weight --weight 79.4 --date YYYY-MM-DD`. `--date` is required and is the user's **local calendar day**: today in the user's time zone, unless the user names another day ("за вчера", "в понедельник было 80"). Do not use the UTC date: early in the morning east of UTC it is still yesterday there, and the weigh-in would land on the wrong day. If you do not know the user's current date, ask. The weigh-in is stored on that day without a time of day, the same way the website stores it. The `recorded_at` of the answer is the current time, not the stored one: the day of the entry is the one you passed, so do not read it from the answer; `weights` shows the stored day.
+- **One weigh-in per day is the norm, but the server accepts several.** Before adding one for a day that may already have a weigh-in (the user names a past day, corrects themselves, or you already recorded a weight in this conversation), run `weights --from DAY --to DAY` with that day. Pass the day explicitly: the default period of `weights` ends at the UTC date and can miss the user's local today. If the day already has a weigh-in, ask whether to correct it (`edit-weight`) instead of adding a second one; add the second one only when the user wants both.
+- **Correct** ("исправь вчерашний вес на 79.8", "это было не сегодня, а вчера") → `edit-weight ID --weight KG --date YYYY-MM-DD`. The server replaces both values, so both options are always required: take the one the user did not change from `weights` (the date is the first 10 characters of `recorded_at`, the day that was passed when the weigh-in was recorded). Find the `id` in `weights`; when several weigh-ins could be the one the user means, ask rather than guess.
+- **Delete** only on the user's explicit request ("удали взвешивание", "убери вчерашний вес") → `delete-weight ID`. Never delete a weigh-in to "replace" it: correct it with `edit-weight`.
+- **Reply** in a line or two: the weight and the day that are now stored, and for a correction old → new. When a goal is set and the user is tracking it, you may add how far it is (`goal`), but do not run extra commands for a plain "вешу 79.4".
+
+## Weight goal
+
+Use it for "какая у меня цель", "сколько осталось до цели", "успею ли к лету", "поставь цель 75 кг", "хочу 75 к первому сентября", "измени цель на 74", "убери срок", "удали цель".
+
+- **Show** → `goal`. The output `null` means no goal is set: say so, and offer to set one. Otherwise use these fields in the reply:
+  - `target_weight`, `current_weight` (the latest weigh-in), `weight_to_go` (how much is left) and `progress_percent`;
+  - `initial_weight_at_goal` and `start_date`: where and when the goal started; `weight_lost` is the change since then (negative when the goal is to gain weight, `is_gaining` is then `true`);
+  - `target_date` is the deadline; it is absent when the goal has none. With a deadline `days_remaining` and `daily_deficit_needed` (kcal per day needed to make it) are set; without one they are `null` and `estimated_completion` is the server's estimate at 0.5 kg per week;
+  - `trend` (`kg_per_day`), when present, is the actual pace of the weigh-ins since the start.
+- **Set a new goal** → `set-goal --target-weight KG` with exactly one of `--target-date YYYY-MM-DD` and `--no-target-date`. The target weight comes from the user. Use `--target-date` only for a deadline the user named; when they named none, use `--no-target-date`. Never invent a deadline.
+- **Change a goal** → run `goal` first. `set-goal` replaces the deadline every time, so pass the current `target_date` again (its first 10 characters) unless the user is changing or removing it; `--no-target-date` on a goal with a deadline removes the deadline, so use it only when the user asked for that ("убери срок") or the goal has none. Pass the current `target_weight` again when only the deadline changes.
+- **`--start-date`** only when the user moves the start of the goal ("считай с первого марта"). Without it an existing goal keeps its start day and initial weight, and a new goal starts today.
+- **Clear** only on the user's explicit request ("удали цель", "мне больше не нужна цель") → `clear-goal`. To change a goal use `set-goal`, never clear and set.
+- `No weight data available` (on `goal` or `set-goal`) → the user has no weigh-in yet. Ask for the current weight, record it with `add-weight`, then repeat the command.
+- **Reply** with the goal as it is now: target, deadline or "без срока", how much is left and, after a change, what changed.
+
+## Profile and health metrics
+
+Use `profile` and `metrics` for questions about the user's data and body numbers: "какой у меня ИМТ", "сколько мне нужно калорий в день", "какой у меня рост в профиле", "что у меня в профиле".
+
+- `profile` prints `first_name`, `last_name`, `email`, `age`, `height` (cm), `weight` (kg, the latest weigh-in), `gender`, `language`, `activity_level`, and the goal fields while a goal is set. A value that is not filled in is `null`.
+- `metrics` prints:
+  - `bmi` and `bmi_category`: `severely_underweight`, `underweight`, `normal`, `overweight`, `obese_class_1`, `obese_class_2`, `obese_class_3`;
+  - `bmr`: basal metabolic rate, kcal per day at rest; `tdee`: total daily energy expenditure, kcal per day with the `activity_level` of the profile (`sedentary`, `lightly_active`, `moderate`, `very_active`, `extra_active`);
+  - `health_status`: `below_healthy_weight`, `healthy_weight`, `above_healthy_weight`, `significantly_above_healthy_weight`, or `incomplete_data`.
+- A key that is absent was not calculated. `incomplete_data` means the BMI could not be calculated: it needs the height and at least one weigh-in. `bmr` and `tdee` also need the age and the gender. Run `profile` to see which of them is `null` and tell the user what to fill in: the weight with `add-weight`, everything else on the website.
+- Translate the codes into the user's language; give the numbers as they are, without medical advice the user did not ask for.
+- The name and the email are personal data: show them only when the user asks for them.
+- **The skill cannot change the profile.** When the user asks to change the name, age, height, gender, activity level or language, say that this is done on the website, on the Profile page, and do not try another way. The weight in the profile is the latest weigh-in: change it with `add-weight` or `edit-weight`.
+
+## Reports
+
+Use `report` for questions about a period: "как менялся вес за месяц", "сколько калорий в среднем за неделю", "покажи март".
+
+```bash
+python scripts/kkal_client.py report --from 2026-03-01 --to 2026-03-31
+```
+
+```json
+{
+  "weight_history": [{"date": "2026-03-02", "weight": 80.4}, {"date": "2026-03-09", "weight": 79.8}],
+  "calorie_history": [{"date": "2026-03-01", "calories": 2140}, {"date": "2026-03-02", "calories": 1890}]
+}
+```
+
+- Both lists have one row per day, sorted by date: the average weight of the day's weigh-ins and the calorie total of the day. A day without data has no row.
+- Pass both `--from` and `--to`, or neither: without them the report covers the last 30 days. Always say in the reply which period you used.
+- The server only lists the days. Averages, the change between the first and the last weigh-in, the best and the worst day are your arithmetic on these numbers: do what the user asked, and count an average only over the days that have a row, saying how many days that is.
+- The report has calories only. For the food, macros and fibre of one day use `totals --day`, and for the weigh-ins with their IDs use `weights`.
+
 ## Error handling
 
 - `409` on `add` → a new ingredient has the same name as an existing one (case, spacing and "ё/е" are ignored). The response contains `existing_ingredient` and `item_index`: replace that item's `new_ingredient` with the `ingredient_id` and resend the whole meal. Nothing was saved.
@@ -269,6 +361,12 @@ python scripts/kkal_client.py delete-ingredient 94
 - `404` on `edit` or `delete` → there is no such entry (already deleted, or a wrong ID). Check with `entries`.
 - `404` on `edit-ingredient` or `delete-ingredient` → there is no such ingredient (already deleted, a wrong ID, or an ID from the other server). Fetch `ingredients` again.
 - The client says the server probably does not support adding, editing or deleting ingredients yet → the server is an older version. Tell the user, do not retry; nothing was created or changed. Do not fall back to logging a fake entry and deleting it.
+- `400` on `add-weight`, `edit-weight` or `set-goal` → the message says what is wrong: a weight outside 1–500 kg, a target weight outside 30–300 kg, `Target date must be in the future`, `Start date must not be in the future`, `Invalid goal parameters` (the start is on or after the deadline), `No weight data available` (record a weigh-in first). Nothing was changed.
+- `404` on `edit-weight` or `delete-weight` with `Weight entry not found` → there is no such weigh-in (already deleted, a wrong ID, or an ID from the other server). Check with `weights`.
+- The client says the server probably does not support `weights`, `add-weight`, `edit-weight`, `delete-weight`, `goal`, `set-goal`, `clear-goal`, `profile`, `metrics` or `report` yet → the server is an older version. Tell the user, do not retry; nothing was changed.
+- The client stops with a usage message on `add-weight` → `--weight` or `--date` is missing; both are required. No request was sent.
+- The client stops with `Invalid --date` (or another date option) → the date was not written as `YYYY-MM-DD`. No request was sent; fix the date and run the command again.
 - `401` → the API key was rejected. Do not retry; ask the user to download the skill again in Kkal Tracker (Settings → AI) and install it in place of this one.
 - `429` → rate limited. Wait a few seconds and retry once.
 - `5xx`, timeout or network error on `add` → the meal may have been saved anyway. Run `entries` and look for it before resending; a blind retry is how a meal gets logged twice.
+- `5xx`, timeout or network error on `add-weight` → the weigh-in may have been stored anyway. Run `weights --from DAY --to DAY` with the day you passed in `--date` and look for it before sending it again.

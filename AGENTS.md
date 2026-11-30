@@ -2,12 +2,14 @@
 
 Calorie and weight tracking web application: Go/Echo backend with a React/TanStack frontend embedded in a single binary.
 Calorie diary, weight history and goals, ingredient database, health metrics, reports, AI insights, Excel export,
-API keys for external access (including food logging by AI agents). Details: [`docs/features.md`](docs/features.md).
+API keys for external access (including food logging and weight and goal management by AI agents).
+Details: [`docs/features.md`](docs/features.md).
 
 ## Map
 - Go/Echo + SQLite backend in `internal/`: handler → service → repository, all SQL in `internal/repositories/queries.go`
 - React/TanStack/Tailwind frontend in `web/`, built to `web/dist` and embedded into the single binary
-- `skills/` is a product feature (skills for external agents that log food), not the agent harness
+- `skills/` is a product feature (skills for external agents that log food and manage weight and the goal), not the
+  agent harness
 - Stack, directory layout, conventions: [`docs/architecture.md`](docs/architecture.md)
 
 ## Commands
@@ -42,7 +44,8 @@ migrated SQLite database with a fake SMTP server (register → activation → lo
 - **Secrets**: API keys never go to the repository (the skill template holds the `API_KEY_HERE` placeholder; a real
   key is put into the skill's client only inside the Settings → AI download zip; `skills/*/api_key` stays in
   `.gitignore` / `.dockerignore` as a safety net); `.env` / `.env.secret` exist only locally and on the server
-- **Agent skill**: the food logging skill is edited only in `skills/kkal-tracker-food-log/` in the repository. Never
+- **Agent skill**: the agent skill (`kkal-tracker-food-log`: food logging, and also weight, the weight goal, the
+  profile, health metrics and reports) is edited only in `skills/kkal-tracker-food-log/` in the repository. Never
   edit an installed copy (e.g. `~/.claude/skills/…`): the next download replaces it, which is how the macros step was
   lost once. The repository holds the template only; the base URL, the dev naming and the API key are filled in by
   the download. Every change to the template bumps `SKILL_VERSION` in `scripts/kkal_client.py` (the date of the

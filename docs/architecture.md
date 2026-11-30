@@ -37,10 +37,10 @@ internal/
   repositories/         # data access, one file per entity
   server/               # wiring, routes, security (CSP, rate limits), end-to-end tests
   services/<domain>/    # business logic
-  skill/                # renders the food logging skill for a download: -dev variant, base URL and API key
+  skill/                # renders the agent skill for a download: -dev variant, base URL and API key
 migrations/             # Goose SQL migrations
 scripts/                # utility scripts (create_user.go, install-local-db.sh)
-skills/                 # product feature: skills for external agents that log food through /api/v1
+skills/                 # product feature: skills for external agents (food, weight, goal, metrics, reports via /api/v1)
   kkal-tracker-food-log/      # the skill template (SKILL.md + scripts/kkal_client.py with the API_KEY_HERE placeholder)
   embed.go                    # embeds the two template files, listed one by one
 web/
@@ -59,7 +59,12 @@ tmp/                    # Air output, logs (git-ignored)
 Domains (handlers and services): ai, apidata (external `/api/v1`: data export, ingredient list and its editing
 (create, update, delete), food logging), apikey, auth, calorie(s), email, export, ingredient(s), languages, metrics,
 preferences (per-user UI preferences: key → JSON validated per key, table `user_preferences`), profile (incl. weight
-goals), reports, skill (food logging skill download with a new API key), static (embedded frontend), weight.
+goals), reports, skill (agent skill download with a new API key), static (embedded frontend), weight.
+
+Four handlers serve `/api/v1` (API key) next to their session routes, as the same handler methods registered a second
+time in `internal/server/server.go`: weight, metrics and reports with their `RegisterRoutes`, profile with
+`RegisterV1Routes` (the profile itself is read-only for API keys: no `PUT /api/v1/profile`). There is no separate
+service layer for the external API in these areas: a change of a web route changes its `/api/v1` twin.
 
 ## Conventions
 - **Handlers**: `handlers/<domain>/handler.go`, request/response types in `dto.go`

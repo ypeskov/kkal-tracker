@@ -109,7 +109,8 @@ func TestFrontmatterNameOfBothVariants(t *testing.T) {
 	}
 }
 
-// Agent skill uploads reject a description longer than 1024 characters.
+// Agent skill uploads reject a description longer than 1024 characters. The limit is kept in bytes too: an upload
+// may count them, and the Cyrillic trigger phrases take two bytes per letter.
 func TestDescriptionLengthOfBothVariants(t *testing.T) {
 	const maxDescriptionLength = 1024
 	for _, development := range []bool{false, true} {
@@ -128,6 +129,10 @@ func TestDescriptionLengthOfBothVariants(t *testing.T) {
 		if n := utf8.RuneCountInString(description); n > maxDescriptionLength {
 			t.Errorf("development=%v: description has %d characters, at most %d allowed", development, n, maxDescriptionLength)
 		}
+		if n := len(description); n > maxDescriptionLength {
+			t.Errorf("development=%v: description has %d bytes (UTF-8), at most %d allowed", development, n, maxDescriptionLength)
+		}
+		t.Logf("development=%v: description has %d characters, %d bytes", development, utf8.RuneCountInString(description), len(description))
 	}
 }
 

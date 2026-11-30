@@ -20,7 +20,10 @@ All routes are under `/api`.
   when it is unknown. `POST` and `PUT /:id` return 409
   `{message, existing_ingredient}` (`existing_ingredient` in the shape of `GET /:id`) when the user already has another
   ingredient with the same name, ignoring case, spacing, invisible characters and `ё`/`е`
-- `/api/weight/*` - weight history (GET, POST, PUT /:id, DELETE /:id)
+- `/api/weight/*` - weight history (GET, POST, PUT /:id, DELETE /:id). `PUT /:id` and `DELETE /:id` answer 404
+  `{"message": "Weight entry not found"}` for an entry that does not exist or belongs to another user. `PUT /:id`
+  without `recorded_at` stores the entry at the current time and answers 200 with that time. Shapes and messages: the
+  same routes under `/api/v1/weight` below
 - `/api/profile` - user profile (GET, PUT)
 - `/api/profile/goal` - weight goal (GET progress, PUT set, DELETE clear)
 - `/api/metrics` - health metrics (GET)
@@ -111,3 +114,72 @@ All routes are under `/api`.
     409 `{message, existing_ingredient}` when another ingredient of the user has the same name (ignoring case, spacing,
     invisible characters and `ё`/`е`), 404 for a missing or foreign ingredient. Diary entries do not change
   - `DELETE /api/v1/ingredients/:id` - delete an ingredient of the list (204); diary entries stay
+  - **Mirrored web routes.** The ten routes below are the handlers of the web routes with the same sub-path
+    (`/api/weight`, `/api/profile/goal`, `/api/profile`, `/api/metrics`, `/api/reports/data`), registered a second
+    time for API keys: for the same user and request they answer with the same status and JSON as the web route.
+    Field names are snake_case, weights are in kg. Their error wording is the one of the web routes and differs
+    between the areas (`Invalid request body` on weight, `Invalid request` on the goal). A validation error is the
+    validator's text, e.g. `{"message": "code=400, message=Key: 'CreateWeightRequest.Weight' Error:Field validation
+    for 'Weight' failed on the 'min' tag"}`
+  - `GET /api/v1/weight?from=YYYY-MM-DD&to=YYYY-MM-DD` - weigh-ins as `[{id, user_id, weight, recorded_at,
+    created_at}]` (`user_id` is the caller's own; the two times are RFC 3339). Without both parameters: the whole
+    history, newest first. With at least one: the range (a missing `from` is `1970-01-01`, a missing `to` is today),
+    **oldest first**. The dates are not validated: a malformed value gives an empty result, not 400. An empty result
+    is the JSON `null`, not `[]`. This is the route for working with weigh-ins: `GET /api/v1/data?type=weight`
+    returns the same entries as `{weight, recorded_at}` without IDs and is kept unchanged for existing clients
+  - `POST /api/v1/weight` - `{weight, recorded_at?}`: `weight` required, 1–500; `recorded_at` is `YYYY-MM-DD`, without
+    it the entry is stored at the current time, with a time of day, and belongs to the UTC day of that moment. The
+    website and the skill client (`add-weight`, where `--date` is required) always send the user's local day, so
+    their entries are at the start of that day. Several entries on one day are allowed. Returns 201 with the entry;
+    **`recorded_at` (and `created_at`) of this answer is always the current time**, also when a day was sent: the
+    stored day is the one sent, read it with `GET`. 400: `Invalid request body` (malformed JSON), the validator's
+    text, `Invalid date format. Expected YYYY-MM-DD`
+  - `PUT /api/v1/weight/:id` - `{weight, recorded_at?}`, the same validation. **Replaces both values**: without
+    `recorded_at` the entry moves to the current time. Returns 200 `{id, user_id, weight, recorded_at, created_at}`
+    with the `recorded_at` that was written (`created_at` of this answer is a zero time, `0001-01-01T00:00:00Z`).
+    400 as `POST`, and `Invalid weight entry ID` for a non-numeric ID; 404 `{"message": "Weight entry not found"}`
+    for an entry that does not exist or belongs to another user
+  - `DELETE /api/v1/weight/:id` - 204; 400 `Invalid weight entry ID`; 404 `Weight entry not found` as above
+  - `GET /api/v1/profile/goal` - progress of the weight goal: `{target_weight, target_date?, goal_set_at, start_date,
+    initial_weight_at_goal, current_weight, progress_percent, weight_to_go, weight_lost, days_remaining,
+    daily_deficit_needed, estimated_completion, is_gaining, trend?}`. `target_date`, `goal_set_at` and
+    `estimated_completion` are RFC 3339, `start_date` is `YYYY-MM-DD`. `target_date` and `trend`
+    (`{start_weight, kg_per_day}`, from the weigh-ins since the start) are omitted when absent; `days_remaining` and
+    `daily_deficit_needed` are set only with a target date and are `null` otherwise; `estimated_completion` (at 0.5 kg
+    per week, counted from the time of the request) is set only without one. `weight_lost` is negative when the goal
+    is to gain weight (`is_gaining`). **No goal → 200 with the body `null`.** A goal whose user has no weigh-in left
+    → 400 `No weight data available`
+  - `PUT /api/v1/profile/goal` - `{target_weight, target_date?, start_date?}`: `target_weight` required, 30–300; the
+    dates are `YYYY-MM-DD`. Returns 200 with the progress. **`target_date` is replaced on every call**: a request
+    without it removes the deadline. Without `start_date` an existing goal keeps its start day and initial weight
+    and a new goal starts today; with it the start moves to that day and the initial weight is the weigh-in on or
+    before it. 400: `Invalid request` (malformed JSON), the validator's text, `No weight data available. Please add
+    a weight entry first.`, `Target date must be in the future`, `Start date must not be in the future`, `Invalid
+    goal parameters` (a malformed date, a start on or after the target)
+  - `DELETE /api/v1/profile/goal` - clear the goal: 204, also when no goal is set
+  - `GET /api/v1/profile` - `{first_name, last_name, email, age, height, weight, gender, language, activity_level,
+    target_weight?, target_date?, goal_set_at?, initial_weight_at_goal?}`: `height` in cm, `weight` is the latest
+    weigh-in, values that are not filled in are `null`, the four goal fields exist only while a goal is set.
+    **The profile is read-only with an API key**: `PUT /api/v1/profile` is not registered (404
+    `{"message": "Not Found"}`); the profile is changed only with a session, `PUT /api/profile`
+  - `GET /api/v1/metrics` - `{bmi?, bmi_category?, bmr?, tdee?, activity_level?, health_status?}`. `bmi_category`:
+    `severely_underweight`, `underweight`, `normal`, `overweight`, `obese_class_1`, `obese_class_2`, `obese_class_3`.
+    `health_status`: `incomplete_data`, `below_healthy_weight`, `healthy_weight`, `above_healthy_weight`,
+    `significantly_above_healthy_weight`. The BMI needs the height and a weigh-in; `bmr` and `tdee` (kcal per day)
+    also need the age and the gender. A value that cannot be calculated is omitted; without a BMI the answer is
+    `{"health_status": "incomplete_data"}`
+  - `GET /api/v1/reports/data?from=YYYY-MM-DD&to=YYYY-MM-DD` - `{weight_history: [{date, weight}], calorie_history:
+    [{date, calories}]}`: the average weight and the calorie total per day, `date` as `YYYY-MM-DD`, one row per day
+    with data, empty lists as `[]`. **The rows are in no particular order**: sort by `date`. The dates are not
+    validated, and when either of them is missing both are replaced by the last 30 days. It does not collide with
+    `GET /api/v1/data`, the older dump of single entries
+  - 500 on these ten routes is a generic message (`Failed to get weight history`, `Failed to create weight entry`,
+    `Failed to update weight entry`, `Failed to delete weight entry`, `Failed to get weight goal progress`,
+    `Failed to set weight goal`, `Failed to clear weight goal`, `Failed to get user profile`, `Failed to get health
+    metrics`, `an unexpected error occurred, please try again later`)
+  - **Not available with an API key**, by decision: changing the profile, AI analysis (`/api/ai/*`), the Excel
+    export (`/api/export`), auth (`/api/auth/*`), API key management (`/api/api-keys/*`), the skill download
+    (`/api/skills/*`) and the UI preferences (`/api/preferences/*`). These paths do not exist under `/api/v1`
+    (`/api/v1/ai/...`, `/api/v1/export`, `/api/v1/calories`, ... → 404 `{"message": "Not Found"}`), and the session
+    routes answer 401 to a request with only an `X-API-Key`. API keys have no scopes: every key of a user can use
+    every `/api/v1` route

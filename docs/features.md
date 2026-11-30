@@ -61,15 +61,39 @@
 - **Data Export**: weight and food data as Excel files (download or email delivery). The food sheet lists the
   entries with fats, carbs, proteins and fibre per 100 g (columns G–J); an unknown value is an empty cell, a known
   zero is 0
-- **API Key Data Access**: programmatic access to weight/food data
+- **API Key Data Access**: programmatic access to the user's data through `/api/v1`
   - Key management UI in Settings (create, revoke, delete)
   - SHA-256 hashed storage, the full key is shown only once at creation
   - Time-limited (N days) or permanent keys
   - `X-API-Key` header authentication for the `/api/v1` endpoints
-  - A key gives full access to the user's data, both read and write (there are no scopes)
+  - What a key can do (there are no scopes, every key of a user can do all of it):
+    - read and write: the food diary, the ingredient list, the weight history and the weight goal
+    - read only: the profile (name, email, age, height, gender, language, activity level), the health metrics
+      (BMI, BMR, TDEE) and the reports (weight and calories per day)
+    - not at all: changing the profile, AI analysis, the Excel export, auth, API key management, the skill
+      download and the UI preferences; these stay session-only
+  - The weight, goal, profile, metrics and report routes of `/api/v1` are the web routes registered a second time
+    for API keys (the same handlers and services), so both always behave the same
   - Every skill download (Settings → AI) creates a key named `Claude skill YYYY-MM-DD HH:MM UTC` without expiry;
     earlier keys are never revoked automatically and are deleted on the API Keys tab
 - **Food Logging API for AI agents**: an agent (e.g. voice dictation through a skill from `skills/`) stores meals via `/api/v1`
+  - The skill is no longer food-only. With the same key it also records, corrects and deletes weigh-ins
+    (`weights`, `add-weight`, `edit-weight`, `delete-weight`), shows, sets, changes and clears the weight goal
+    (`goal`, `set-goal`, `clear-goal`), shows the profile and the health metrics (`profile`, `metrics`) and the
+    weight and calories per day of a period (`report`). It cannot change the profile: there is no such command and
+    no such `/api/v1` route, the agent sends the user to the Profile page
+  - Its name stays `kkal-tracker-food-log` (folder, zip, download route, installed copies); only its scope grew
+  - `add-weight` requires `--date`, the user's local calendar day (today in the user's time zone unless the user
+    names another day), although the route accepts a request without a date: such a request is stored at the
+    current time and filed under the UTC day, which is the wrong day for a user east of UTC in the early morning.
+    With the day the weigh-in is stored like the website stores it, at the start of that day
+  - The client protects against silent data loss where a route replaces all values: `edit-weight` requires both
+    `--weight` and `--date` (a request without the date would move the weigh-in to the current time), and
+    `set-goal` requires exactly one of `--target-date` and `--no-target-date` (a request without the deadline
+    removes it). Every date option is checked as `YYYY-MM-DD` before anything is sent, and `report` sorts the days,
+    which the server returns in no particular order
+  - A server without these routes (an older release) answers 404: the client then says that the server probably
+    does not support the command yet, and tells it apart from the 404 `Weight entry not found` of a current server
   - Settings → AI downloads the `kkal-tracker-food-log` skill as a zip ready to upload to Claude: the server creates a
     new API key, puts it into the skill's client script `scripts/kkal_client.py` (mode 0600 in the zip) and points the
     skill at its `APP_URL` (`POST /api/skills/food-log/download`). The repository holds only the template; the

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Command-line client for the Kkal Tracker food API (standard library only).
+"""Command-line client for the Kkal Tracker API: food diary, weight, weight goal, profile, health metrics and
+reports (standard library only).
 
 Commands:
   ingredients              list the user's ingredients (compact table, most used first)
@@ -11,6 +12,17 @@ Commands:
   add-ingredient --name --kcal  add an ingredient to the list without logging it
   edit-ingredient ID [...] correct the name, calories, macros or fiber of an ingredient in the list
   delete-ingredient ID     delete an ingredient from the list (diary entries stay)
+  weights [--from --to | --all]  list weigh-ins with their IDs (default: the last 30 days, UTC)
+  add-weight --weight KG --date YYYY-MM-DD  record a weigh-in on the user's local day (both are required)
+  edit-weight ID --weight KG --date YYYY-MM-DD  replace the weight and the day of a weigh-in (both are required)
+  delete-weight ID         delete a weigh-in
+  goal                     progress of the weight goal; null when no goal is set
+  set-goal --target-weight KG (--target-date YYYY-MM-DD | --no-target-date) [--start-date YYYY-MM-DD]
+                           set or change the weight goal (the deadline is replaced on every call)
+  clear-goal               remove the weight goal
+  profile                  show the profile (read-only: the profile is changed on the website)
+  metrics                  health metrics: BMI, BMR, TDEE
+  report [--from --to]     weight and calories per day (default: the last 30 days), sorted by date
   version                  print the version of this skill (no request)
 
 Every command prints the HTTP status on failure and exits with code 1.
@@ -37,7 +49,7 @@ API_KEY = "API_KEY_HERE"
 
 # The version of the whole skill (SKILL.md and this client): the date of the last change of either file.
 # Bump it in every change of the skill template.
-SKILL_VERSION = "2026-11-24"
+SKILL_VERSION = "2026-11-30"
 
 # Assembled from parts: the download replaces the only literal placeholder, the one in the line above
 API_KEY_PLACEHOLDER = "API_KEY_" + "HERE"
@@ -93,7 +105,8 @@ def request(method, path, body=None):
         return error.code, payload
     except (urllib.error.URLError, TimeoutError) as error:
         # The request may or may not have reached the server: the caller must check before retrying
-        fail(f"NETWORK ERROR: {error}. For 'add', run 'entries' to see whether the meal was stored before retrying.")
+        fail(f"NETWORK ERROR: {error}. For 'add', run 'entries' to see whether the meal was stored before retrying. "
+             "For 'add-weight', run 'weights' to see whether the weigh-in was stored before retrying.")
 
 
 def print_json(payload):
@@ -115,13 +128,33 @@ def number(value):
     return f"{value:g}"
 
 
-def expect_ingredient_change(status, payload, ok_status, action="editing or deleting", outcome="changed"):
-    """Like expect, but tells a missing ingredient from an older server without the ingredient routes."""
-    not_found = isinstance(payload, dict) and payload.get("message") == "Ingredient not found"
-    if status in (404, 405) and not not_found:
-        fail(f"HTTP {status}: the server probably does not support {action} ingredients yet "
+def expect_supported(status, payload, ok_status, what, outcome="changed", not_found=None):
+    """Like expect, but a 404 or 405 means an older server without the route.
+
+    not_found is the message a current server answers for a missing object: that 404 is a normal error.
+    """
+    missing = not_found is not None and isinstance(payload, dict) and payload.get("message") == not_found
+    if status in (404, 405) and not missing:
+        fail(f"HTTP {status}: the server probably does not support {what} yet "
              f"(an older server version). Nothing was {outcome}.")
     expect(status, payload, ok_status)
+
+
+def expect_ingredient_change(status, payload, ok_status, action="editing or deleting", outcome="changed"):
+    """Like expect, but tells a missing ingredient from an older server without the ingredient routes."""
+    expect_supported(status, payload, ok_status, f"{action} ingredients", outcome, not_found="Ingredient not found")
+
+
+def check_date(option, value, hint=""):
+    """Stop without a request unless value is a calendar date written as YYYY-MM-DD; None passes."""
+    if value is None:
+        return
+    try:
+        valid = len(value) == 10 and datetime.datetime.strptime(value, "%Y-%m-%d").date().isoformat() == value
+    except ValueError:
+        valid = False
+    if not valid:
+        fail(f"Invalid {option} {value!r}: expected a date as YYYY-MM-DD{hint}")
 
 
 def cmd_ingredients(args):
@@ -182,12 +215,7 @@ def rounded(row):
 
 def cmd_totals(args):
     day = args.day
-    try:
-        valid_day = len(day) == 10 and datetime.datetime.strptime(day, "%Y-%m-%d").date().isoformat() == day
-    except ValueError:
-        valid_day = False
-    if not valid_day:
-        fail(f"Invalid --day {day!r}: expected a date as YYYY-MM-DD, e.g. the 'day' of the add or edit response")
+    check_date("--day", day, hint=", e.g. the 'day' of the add or edit response")
     if args.expect_meal_kcal is not None and not args.meal:
         fail("--expect-meal-kcal needs the entry IDs of the meal in --meal")
 
@@ -294,12 +322,113 @@ def cmd_delete_ingredient(args):
     print(f"Ingredient {args.ingredient_id} deleted")
 
 
+WEIGHT_NOT_FOUND = "Weight entry not found"
+DEFAULT_WEIGHTS_DAYS = 30
+
+
+def cmd_weights(args):
+    check_date("--from", args.date_from)
+    check_date("--to", args.date_to)
+    if args.all and (args.date_from or args.date_to):
+        fail("--all lists the whole history: do not combine it with --from or --to")
+
+    path = "/weight"
+    if not args.all:
+        date_to = args.date_to or datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+        date_from = args.date_from or (datetime.date.fromisoformat(date_to)
+                                       - datetime.timedelta(days=DEFAULT_WEIGHTS_DAYS)).isoformat()
+        path += "?" + urllib.parse.urlencode({"from": date_from, "to": date_to})
+    status, payload = request("GET", path)
+    expect_supported(status, payload, 200, "weights")
+    # The server answers an empty history with null
+    print_json(payload or [])
+
+
+def cmd_add_weight(args):
+    check_date("--date", args.date)
+    # The day is always sent: without it the server stores the current time and files the entry under the UTC day,
+    # which is the wrong day for a user east of UTC in the early morning
+    status, payload = request("POST", "/weight", {"weight": args.weight, "recorded_at": args.date})
+    expect_supported(status, payload, 201, "add-weight")
+    print_json(payload)
+
+
+def cmd_edit_weight(args):
+    check_date("--date", args.date)
+    # The route replaces both values: without the date the server would move the entry to the current time
+    status, payload = request("PUT", f"/weight/{args.weight_id}", {"weight": args.weight, "recorded_at": args.date})
+    expect_supported(status, payload, 200, "edit-weight", not_found=WEIGHT_NOT_FOUND)
+    print_json(payload)
+
+
+def cmd_delete_weight(args):
+    status, payload = request("DELETE", f"/weight/{args.weight_id}")
+    expect_supported(status, payload, 204, "delete-weight", not_found=WEIGHT_NOT_FOUND)
+    print(f"Weight entry {args.weight_id} deleted")
+
+
+def cmd_goal(args):
+    status, payload = request("GET", "/profile/goal")
+    expect_supported(status, payload, 200, "goal")
+    # null: no goal is set
+    print_json(payload)
+
+
+def cmd_set_goal(args):
+    check_date("--target-date", args.target_date)
+    check_date("--start-date", args.start_date)
+    # The route replaces the deadline: it is sent again or left out on purpose (--no-target-date), never forgotten
+    body = {"target_weight": args.target_weight}
+    if args.target_date is not None:
+        body["target_date"] = args.target_date
+    if args.start_date is not None:
+        body["start_date"] = args.start_date
+
+    status, payload = request("PUT", "/profile/goal", body)
+    expect_supported(status, payload, 200, "set-goal")
+    print_json(payload)
+
+
+def cmd_clear_goal(args):
+    status, payload = request("DELETE", "/profile/goal")
+    expect_supported(status, payload, 204, "clear-goal")
+    print("Weight goal cleared")
+
+
+def cmd_profile(args):
+    status, payload = request("GET", "/profile")
+    expect_supported(status, payload, 200, "profile")
+    print_json(payload)
+
+
+def cmd_metrics(args):
+    status, payload = request("GET", "/metrics")
+    expect_supported(status, payload, 200, "metrics")
+    print_json(payload)
+
+
+def cmd_report(args):
+    check_date("--from", args.date_from)
+    check_date("--to", args.date_to)
+    if (args.date_from is None) != (args.date_to is None):
+        fail("report needs both --from and --to, or neither (the last 30 days): the server ignores a single date")
+
+    path = "/reports/data"
+    if args.date_from is not None:
+        path += "?" + urllib.parse.urlencode({"from": args.date_from, "to": args.date_to})
+    status, payload = request("GET", path)
+    expect_supported(status, payload, 200, "report")
+    # The server lists the days in no particular order
+    print_json({name: sorted((payload or {}).get(name) or [], key=lambda row: row["date"])
+                for name in ("weight_history", "calorie_history")})
+
+
 def cmd_version(args):
     print(SKILL_VERSION)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Kkal Tracker food API client")
+    parser = argparse.ArgumentParser(description="Kkal Tracker API client")
     commands = parser.add_subparsers(dest="command", required=True)
 
     ingredients = commands.add_parser("ingredients", help="list ingredients")
@@ -371,6 +500,60 @@ def main():
         "delete-ingredient", help="delete an ingredient from the list; logged entries stay, no undo")
     delete_ingredient.add_argument("ingredient_id", type=int)
     delete_ingredient.set_defaults(func=cmd_delete_ingredient)
+
+    weights = commands.add_parser("weights", help="list weigh-ins with IDs, oldest first (--all: newest first)")
+    weights.add_argument("--from", dest="date_from", metavar="YYYY-MM-DD", help="default: 30 days before --to")
+    weights.add_argument("--to", dest="date_to", metavar="YYYY-MM-DD", help="default: today, UTC")
+    weights.add_argument("--all", action="store_true", help="the whole history, without dates")
+    weights.set_defaults(func=cmd_weights)
+
+    add_weight = commands.add_parser(
+        "add-weight", help="record a weigh-in; --date is the user's local calendar day and is required")
+    add_weight.add_argument("--weight", type=float, required=True, metavar="KG", help="weight in kg")
+    add_weight.add_argument("--date", required=True, metavar="YYYY-MM-DD",
+                            help="day of the weigh-in in the user's time zone (today unless the user names another day)")
+    add_weight.set_defaults(func=cmd_add_weight)
+
+    edit_weight = commands.add_parser(
+        "edit-weight", help="replace the weight and the day of a weigh-in; both are required, "
+                            "take the one that does not change from 'weights'")
+    edit_weight.add_argument("weight_id", type=int, metavar="ID")
+    edit_weight.add_argument("--weight", type=float, required=True, metavar="KG", help="weight in kg")
+    edit_weight.add_argument("--date", required=True, metavar="YYYY-MM-DD", help="day of the weigh-in")
+    edit_weight.set_defaults(func=cmd_edit_weight)
+
+    delete_weight = commands.add_parser("delete-weight", help="delete a weigh-in")
+    delete_weight.add_argument("weight_id", type=int, metavar="ID")
+    delete_weight.set_defaults(func=cmd_delete_weight)
+
+    goal = commands.add_parser("goal", help="progress of the weight goal; prints null when no goal is set")
+    goal.set_defaults(func=cmd_goal)
+
+    set_goal = commands.add_parser(
+        "set-goal", help="set or change the weight goal; the deadline is replaced, so one of --target-date and "
+                         "--no-target-date is required")
+    set_goal.add_argument("--target-weight", type=float, required=True, metavar="KG", help="target weight in kg")
+    deadline = set_goal.add_mutually_exclusive_group(required=True)
+    deadline.add_argument("--target-date", metavar="YYYY-MM-DD", help="the deadline of the goal")
+    deadline.add_argument("--no-target-date", action="store_true",
+                          help="a goal without a deadline; removes the deadline of an existing goal")
+    set_goal.add_argument("--start-date", metavar="YYYY-MM-DD",
+                          help="move the start of the goal to this day (default: an existing goal keeps its start)")
+    set_goal.set_defaults(func=cmd_set_goal)
+
+    clear_goal = commands.add_parser("clear-goal", help="remove the weight goal")
+    clear_goal.set_defaults(func=cmd_clear_goal)
+
+    profile = commands.add_parser("profile", help="show the profile; it cannot be changed with this client")
+    profile.set_defaults(func=cmd_profile)
+
+    metrics = commands.add_parser("metrics", help="health metrics: BMI, BMR, TDEE")
+    metrics.set_defaults(func=cmd_metrics)
+
+    report = commands.add_parser("report", help="average weight and calorie total per day, sorted by date")
+    report.add_argument("--from", dest="date_from", metavar="YYYY-MM-DD", help="needs --to (default: the last 30 days)")
+    report.add_argument("--to", dest="date_to", metavar="YYYY-MM-DD", help="needs --from")
+    report.set_defaults(func=cmd_report)
 
     version = commands.add_parser("version", help="print the version of this skill; sends no request")
     version.set_defaults(func=cmd_version)

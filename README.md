@@ -195,13 +195,13 @@ All endpoints are under `/api`. Unknown `/api` paths answer with 404, they never
 | `GET /api/ai/status`, `POST /api/ai/analyze` | AI insights |
 | `POST /api/export` | Export to Excel: download or email |
 | `GET, POST /api/api-keys`, `POST /api/api-keys/:id/revoke`, `DELETE /api/api-keys/:id` | API key management |
-| `POST /api/skills/food-log/download` | Food logging agent skill as a zip with a new API key (5, then 1/min per user) |
+| `POST /api/skills/food-log/download` | Agent skill (food logging, weight, goal, metrics, reports) as a zip with a new API key (5, then 1/min per user) |
 
 Rate limits per IP: `/api/auth/*` 5 requests per second; registration 3 attempts, then one per 20 minutes; `/api/ai/*` 2 requests per minute.
 
 ### External API (`/api/v1`)
 
-For scripts and AI agents. Authentication is an API key in the `X-API-Key` header. Keys are created in the UI (Settings → API Keys), can be time-limited or permanent, and are shown in full only once; the server stores a SHA-256 hash. A key gives full read and write access to the user's data, there are no scopes.
+For scripts and AI agents. Authentication is an API key in the `X-API-Key` header. Keys are created in the UI (Settings → API Keys), can be time-limited or permanent, and are shown in full only once; the server stores a SHA-256 hash. There are no scopes: a key reads and writes the food diary, the ingredient list, the weight history and the weight goal, and reads the profile, the health metrics and the reports. The profile cannot be changed with a key; AI analysis, export, auth, API key management and preferences are session-only.
 
 Rate limit per IP: a burst of 20 requests, then 1 request per second.
 
@@ -215,6 +215,18 @@ Rate limit per IP: a burst of 20 requests, then 1 request per second.
 | `POST /api/v1/food` | Store a meal |
 | `PUT /api/v1/food/:id` | Change a food entry |
 | `DELETE /api/v1/food/:id` | Delete a food entry |
+| `GET /api/v1/weight?from=YYYY-MM-DD&to=YYYY-MM-DD` | Weigh-ins with their IDs (no dates: the whole history) |
+| `POST /api/v1/weight` | Record a weigh-in |
+| `PUT /api/v1/weight/:id` | Replace the weight and the day of a weigh-in |
+| `DELETE /api/v1/weight/:id` | Delete a weigh-in |
+| `GET /api/v1/profile/goal` | Progress of the weight goal (`null` without a goal) |
+| `PUT /api/v1/profile/goal` | Set or change the weight goal |
+| `DELETE /api/v1/profile/goal` | Clear the weight goal |
+| `GET /api/v1/profile` | The profile (read-only with an API key) |
+| `GET /api/v1/metrics` | Health metrics: BMI, BMR, TDEE |
+| `GET /api/v1/reports/data?from=YYYY-MM-DD&to=YYYY-MM-DD` | Average weight and calorie total per day |
+
+The weight, goal, profile, metrics and report routes are the web routes of the same sub-path, registered a second time for API keys; details in [`docs/api.md`](docs/api.md).
 
 ```bash
 curl -H "X-API-Key: $KEY" "http://localhost:8080/api/v1/data?type=both&from=2026-10-01&to=2026-10-02"
@@ -244,9 +256,9 @@ A meal is a list of items. Each item refers to an existing ingredient by `ingred
 
 ### Agent skills
 
-`skills/` contains ready-made skills that let an AI agent log food through the external API, for example from voice dictation.
+`skills/` contains ready-made skills that let an AI agent work with the tracker through the external API, for example from voice dictation: log food, record and correct weigh-ins, manage the weight goal, and show the profile, the health metrics and reports.
 
-- `kkal-tracker-food-log/` is the only skill in the repository, a template: `SKILL.md` and the client `scripts/kkal_client.py` (Python standard library only). Edit the skill only here, never an installed copy.
+- `kkal-tracker-food-log/` is the only skill in the repository (the name is kept although it is no longer food-only), a template: `SKILL.md` and the client `scripts/kkal_client.py` (Python standard library only). Edit the skill only here, never an installed copy.
 - Users get a configured skill from **Settings → AI → Download skill**: a zip ready to upload to Claude. The download fills in everything that differs between installations: the server's `APP_URL` as the base URL, a new API key in place of the `API_KEY_HERE` placeholder of `scripts/kkal_client.py` (the file has mode 0600 in the zip), and on a server with `ENVIRONMENT=development` the `kkal-tracker-food-log-dev` name, description and DEV banner. The two template files are embedded into the binary (`skills/embed.go`).
 - The client uses the key embedded by the download; `KKAL_API_KEY` and `KKAL_BASE_URL` override the key and the server address for manual checks.
 - After logging a meal the skill shows calories, fats, carbs, proteins and fibre of the meal and of the day; the client command `totals` adds them up from the diary and lists the entries without fibre data (`without_fiber`), by which the fibre total is understated.
@@ -273,7 +285,7 @@ internal/
 kubernetes/        # Kustomize base, dev and prod overlays, backup image
 migrations/        # Goose SQL migrations
 scripts/           # create_user.go
-skills/            # Agent skills for food logging
+skills/            # Agent skills (food logging, weight, goal, metrics, reports)
 web/               # React frontend; web/dist is embedded into the binary
 ```
 

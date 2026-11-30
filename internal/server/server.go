@@ -216,6 +216,11 @@ func (s *Server) Start() *http.Server {
 	v1RateLimiter := newRateLimiter(s.logger, "api-v1", apiV1RateBurst, apiV1RateInterval)
 	v1Group := apiGroup.Group("/v1", v1RateLimiter, apiKeyMiddleware.RequireAPIKey)
 	apiDataHandler.RegisterRoutes(v1Group)
+	// The same handlers as the web routes above, for API keys. The profile itself is read-only there
+	profileHandler.RegisterV1Routes(v1Group)
+	weightHandler.RegisterRoutes(v1Group.Group("/weight"))
+	metricsHandler.RegisterRoutes(v1Group)
+	reportsHandler.RegisterRoutes(v1Group.Group("/reports"))
 
 	staticHandler := static.New(s.staticFiles, s.logger)
 	staticHandler.RegisterRoutes(e)

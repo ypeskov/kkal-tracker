@@ -161,3 +161,11 @@ func (h *Handler) RegisterRoutes(g *echo.Group) {
 	g.DELETE("/profile/goal", h.ClearWeightGoal)
 	g.GET("/profile/goal", h.GetWeightGoalProgress)
 }
+
+// RegisterV1Routes registers what an API key may use: the profile is read-only there
+func (h *Handler) RegisterV1Routes(g *echo.Group) {
+	g.GET("/profile", h.GetProfile)
+	g.GET("/profile/goal", h.GetWeightGoalProgress)
+	g.PUT("/profile/goal", h.SetWeightGoal)
+	g.DELETE("/profile/goal", h.ClearWeightGoal)
+}
