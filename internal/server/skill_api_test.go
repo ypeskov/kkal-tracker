@@ -273,13 +273,19 @@ func TestSkillDownloadInstallsAWorkingSkill(t *testing.T) {
 var devTitle = regexp.MustCompile(`(?m)^# Kkal Tracker: food diary logging \(DEV\)\n\n> \*\*DEV skill\.\*\* .*Start every reply with "\[DEV\]".*\n`)
 
 // With the production and the development configuration of the real servers the skill files in the zip are the
-// template of the repository with only the generated values filled in: the API key and, for development, the base
-// URL, the name, the description and the DEV banner
+// zip rendering of the repository template with only the generated values filled in: the API key and, for
+// development, the base URL, the name, the description and the DEV banner
 func TestSkillDownloadMatchesTheRepository(t *testing.T) {
-	const templateDir = "kkal-tracker-food-log"
+	// SKILL.md of the repository is a template with two renderings (zip and MCP), so the zip is compared with the
+	// golden file of its production rendering instead: internal/skill pins that the golden file is what the template
+	// renders, and it was taken byte for byte from the last release before the template (commit 84ffef1).
+	// The client is still the repository file itself.
 	template := make(map[string]string)
-	for _, path := range []string{"SKILL.md", "scripts/kkal_client.py"} {
-		content, err := os.ReadFile(filepath.Join("..", "..", "skills", templateDir, filepath.FromSlash(path)))
+	for path, source := range map[string]string{
+		"SKILL.md":               filepath.Join("..", "skill", "testdata", "zip_production.golden.md"),
+		"scripts/kkal_client.py": filepath.Join("..", "..", "skills", "kkal-tracker-food-log", "scripts", "kkal_client.py"),
+	} {
+		content, err := os.ReadFile(source)
 		if err != nil {
 			t.Fatalf("failed to read the repository template: %v", err)
 		}

@@ -183,3 +183,139 @@ All routes are under `/api`.
     (`/api/v1/ai/...`, `/api/v1/export`, `/api/v1/calories`, ... → 404 `{"message": "Not Found"}`), and the session
     routes answer 401 to a request with only an `X-API-Key`. API keys have no scopes: every key of a user can use
     every `/api/v1` route
+- `/api/mcp` - MCP server (Model Context Protocol) for AI clients: a claude.ai custom connector (web, desktop, mobile)
+  and Claude Code. It gives the tools below and the agent skill itself ("Skills over MCP"). Library: the official
+  `github.com/modelcontextprotocol/go-sdk`
+  - **Transport**: Streamable HTTP in stateless mode. Only `POST` is served (`GET`, `DELETE`, `PUT` with a valid key
+    → 405); every request stands alone, no session ID is issued or needed, every answer is one `application/json`
+    body and no response stream stays open (`subscriptions/listen` is refused). Protocol revision `2026-07-28`
+    (required by Claude Code for skills); clients of earlier revisions (the `initialize` handshake) are served by
+    the same endpoint. No resource subscriptions, no list-change notifications, no sampling, no prompts. Body limit
+    1 MB like every route. **One JSON-RPC message per request**: a batch (a body that is a JSON array) → 400
+    `{"message": "JSON-RPC batches are not supported"}` before any call of it runs, for every protocol revision
+    (the rate limit counts requests and the result cap holds per call, a batch would get around both). Paths
+    below the endpoint (`/api/mcp/...`) → 404. DNS rebinding protection: a request
+    that arrives over a loopback connection (a reverse proxy on the same machine, a local client) must carry the
+    Host `localhost` (or a loopback IP) or the host of `APP_URL`, otherwise 403 `{"message": "Forbidden"}`
+  - **Auth**: an ordinary API key of the user (the keys of `/api/api-keys`, also the ones a skill download creates)
+    in `X-API-Key: <key>` or in `Authorization: Bearer <key>`. When both are sent `X-API-Key` decides. Whitespace
+    around the key is ignored (a connector sends the header value as the user entered it); `Authorization` is
+    accepted only in the `Bearer` form. No key → 401 `{"message": "API key required"}`; an invalid, revoked, expired
+    or deleted key, or a session JWT → 401 `{"message": "Invalid or expired API key"}`, for every method, before any
+    MCP processing. A key that could not be checked (a storage failure) → 500 `{"message": "Internal server
+    error"}`: it is not a 401 and is not counted as a failed check. `/api/v1` is unchanged: it accepts `X-API-Key` only
+  - **No OAuth.** The 401 carries no `WWW-Authenticate` header and no answer names an authorization server. So
+    that a client does not conclude otherwise, every path under `/.well-known/` (e.g.
+    `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`,
+    `/.well-known/openid-configuration`, also with the `/api/mcp` suffix) answers 404
+    `{"message": "Not Found"}` to every method unless a real file exists at the path (none does), instead of the
+    frontend page that every other unknown path outside `/api` gets. That page is served for `GET` and `HEAD`
+    only: any other method on a path outside `/api` (e.g. `POST /register`, `POST /authorize`, `POST /token`, the
+    endpoints a client falls back to without OAuth metadata) answers 404 `{"message": "Not Found"}`; `GET /register`
+    stays the registration page of the frontend. In the claude.ai connector dialog the server
+    is added with Authentication = "No sign-in" and one request header `x-api-key`
+  - **Rate limits** (in memory, per instance), both separate from `api-v1`. The key is checked first, then the
+    request is counted:
+    - `api-mcp`: requests with a valid key, **per user** (all keys of a user share the bucket, the client IP does
+      not matter: every user of a connector comes from Anthropic's shared addresses): burst of 40, then 1 req/sec
+    - `api-mcp-auth`: requests that fail the key check, **per client IP**: burst of 20, then 1 req/sec. A request
+      with a valid key never counts against it, so failed attempts of others behind the same address cannot lock a
+      user out
+    - over a limit: 429 `{"message": "Too many requests, please try again later"}`
+    - measured cost: connecting takes 1 request (`server/discover`; Claude Code 2.1.331 adds `tools/list` and
+      `resources/list`), listing and reading the skill 3, each tool call 1: a client start plus one meal logging
+      (`list_ingredients`, `add_meal`, `get_totals`) is 7–10 requests
+  - **Server info and instructions**: name `kkal-tracker`, title `Kkal Tracker`; with `ENVIRONMENT=development`
+    `kkal-tracker-dev` and `[DEV] Kkal Tracker`. The `instructions` of the handshake (about 1,500 characters) carry
+    the rules a client needs without the skill: call `list_ingredients` before logging and never invent an
+    `ingredient_id`; `new_ingredient` and `one_off` for unknown foods, unknown values left out; one atomic `add_meal`
+    per meal and `existing_ingredient` on a name conflict; `get_totals` for the reported numbers; local calendar
+    days; confirmation before a delete; the skill URI. On a development server the first line of the instructions
+    and every tool title and description start with `[DEV] `
+  - **Tools** (19): one per command of the skill client, calling the same services as `/api/v1`, on the data of
+    the key's user only. Names, titles and kinds come from one table (`internal/skill/operations.go`), which also
+    feeds the skill text. Annotations (clients use them to decide which calls need the user's
+    confirmation): the 8 read tools (`list_*`, `get_*`) have `readOnlyHint: true`; `destructiveHint: true` on every
+    tool that can lose stored data, i.e. the deletes and `clear_goal` and also the tools that overwrite values
+    (`edit_entry`, `edit_ingredient`, `edit_weight`, `set_goal`); `destructiveHint: false` only on the purely
+    additive `add_meal`, `add_ingredient`, `add_weight`. `idempotentHint: true` on the edits, `set_goal`, the
+    deletes, `clear_goal` and `add_ingredient` (a second add of the same name is refused), `false` on `add_meal`
+    and `add_weight` (a repeated call stores a second meal or weigh-in). `openWorldHint: false` everywhere. Every argument is
+    described in the input schema; the limits are the ones of `/api/v1` (weight of an item up to 10000 g,
+    `kcal_per_100g` 0–900, macros and `fiber` 0–100, 1–50 items, names up to 200 characters, weigh-in 1–500 kg,
+    target weight 30–300 kg). Every date argument must be a calendar date written `YYYY-MM-DD`, `meal_datetime`
+    RFC 3339; anything else is an error and nothing is done. An optional argument may be left out or sent as
+    `null`
+    - `list_ingredients {offset?}` - the ingredient list as a tab-separated table (the table of the skill client):
+      header `id name kcal_per_100g fats carbs proteins fiber times_used last_used`, most used first, then by name
+      ignoring case, `-` for unknown, numbers without a trailing `.0`
+    - `add_meal {meal_datetime?, items}` - the body and the answer of `POST /api/v1/food`
+    - `list_entries {from?, to?}` - the `food` list of `GET /api/v1/data` (a JSON list, `[]` when empty); `from`
+      defaults to today (UTC), `to` to `from`
+    - `get_totals {day, meal_entry_ids?, expect_meal_kcal?, expect_day_kcal?}` - calories and grams of fats, carbs,
+      proteins and fibre of a diary day and of one meal, calculated on the server exactly like the `totals` command
+      of the skill client: `{day, meal: null | {entry_ids, kcal, fats, carbs, proteins, fiber}, day_total: {entries,
+      kcal, fats, carbs, proteins, fiber}, missing_meal_ids, without_macros, without_fiber, check: {meal, day}}`.
+      `kcal` is the sum of the stored calories; grams are `value per 100 g × weight / 100` summed exactly in decimal
+      and rounded once, half up; an unknown value counts as 0. `without_macros`: entries with no fats, carbs and
+      proteins; `without_fiber`: entries with unknown fibre (0 is known); each `{id, food, in_meal}`. `check.meal` /
+      `check.day` are `"ok"`, `"mismatch"` or `null` (nothing expected); the meal check is a mismatch also when a
+      meal ID is not on the day. `expect_meal_kcal` without `meal_entry_ids` is an error, and so are more than 200
+      `meal_entry_ids` (four times the 50 items of one meal). There is no `/api/v1`
+      route for it
+    - `edit_entry {id, weight?, ingredient_id?, kcal_per_100g?, fats?, carbs?, proteins?, fiber?, meal_datetime?}` -
+      `PUT /api/v1/food/:id`; `delete_entry {id}` - answers `Entry <id> deleted`
+    - `add_ingredient {name, kcal_per_100g, fats?, carbs?, proteins?, fiber?}`, `edit_ingredient {id, ...}`,
+      `delete_ingredient {id}` (`Ingredient <id> deleted`) - the `/api/v1/ingredients` routes
+    - `list_weights {from?, to?, all?}` - weigh-ins as the JSON list of `GET /api/v1/weight`, `[]` when empty.
+      Default: the 30 days before `to` (default today, UTC), oldest first; `all: true`: the whole history, newest
+      first, not together with `from` / `to`
+    - `add_weight {weight, date}` - both required, `date` is the user's local day; `edit_weight {id, weight, date}` -
+      all three required (the route replaces both values); `delete_weight {id}` (`Weight entry <id> deleted`)
+    - `get_goal {}` - the progress of `GET /api/v1/profile/goal`; without a goal the text `No weight goal is set`
+      (not an error). `set_goal {target_weight, target_date?, no_target_date?, start_date?}` - exactly one of
+      `target_date` and `no_target_date: true` is required, because the route replaces the deadline; answers the
+      progress. `clear_goal {}` - `Weight goal cleared`, also without a goal
+    - `get_profile {}`, `get_metrics {}` - the answers of `GET /api/v1/profile` and `/metrics`. No tool changes the
+      profile
+    - `get_report {from?, to?}` - `GET /api/v1/reports/data` with both lists sorted by date; both dates or neither
+      (the last 30 days)
+    - **Not available**, as on `/api/v1`: changing the profile, AI analysis, export, auth, API key management, the
+      skill download, the UI preferences
+  - **Results** are one text block: the JSON of the matching `/api/v1` answer (compact), the ingredient table or a
+    confirmation line. No tool declares an output schema, so nothing is sent a second time as structured content
+  - **Errors**: a rule violation, a missing object or a name conflict is a tool error (`isError: true`) with a
+    message the model can act on: the messages of the `/api/v1` routes (`items[2]: ...`, `Food entry not found`,
+    `Ingredient not found`, `Weight entry not found`, `No weight data available`, `Target date must be in the
+    future`, `Start date must not be in the future`, `Invalid goal parameters`, `nothing to change: ...`), a range
+    as `weight must be between 1 and 500 kg`, a date as `invalid date "07.03.2026": expected a calendar date as
+    YYYY-MM-DD`. A name conflict is the JSON of the 409 answer (`{message, item_index?, existing_ingredient}`).
+    Arguments that do not fit the input schema (a missing required argument, an unknown one, a wrong type) are
+    refused by the SDK with `validating "arguments": ...`. An internal failure is logged with `user_id` and answers
+    only the generic message of the route (`Failed to save food`, ...); a panic in a handler is logged and answers
+    `internal error`, the process keeps running. Another user's ID answers exactly like a missing one
+  - **Result cap**: no tool result is longer than 100,000 bytes of UTF-8 text (a claude.ai connector cuts a result
+    at about 150,000 characters; bytes never undercount Cyrillic text). At the cap:
+    - `list_ingredients` returns the whole rows that fit, most used first, then a last line `# INCOMPLETE LIST: N of
+      M ingredients are shown (rows A-B). Call this tool again with offset=B ...`; `offset` (rows to skip, default 0)
+      continues the list, beyond the end it gives the header only
+    - `list_entries`, `list_weights` and `get_report` return nothing but a tool error that names the number of items
+      found and asks for a shorter date range: a part of a period would be taken for the whole
+    - these four tools declare `_meta["anthropic/maxResultSizeChars"]` with the cap, so Claude Code keeps their
+      result in the conversation instead of moving it to a file above 50,000 characters
+    - `/api/v1`, the zip and the skill client have no such limit
+  - **Skill** (extension `io.modelcontextprotocol/skills`): one skill, `skill://kkal-tracker-food-log/SKILL.md`,
+    listed by `skills/list` and `skills/get` with the frontmatter (`name`, `description`) and the `sha256:<hex>`
+    digest and size of the file, and readable as an ordinary resource (`resources/list`, `resources/read`,
+    `text/markdown`) by a client without the extension. Its text is the MCP rendering of the skill template: the
+    tool names instead of the client commands, no key, no base URL, no client script; it states the skill version
+    (`SKILL_VERSION`). The name and the URI are the same on every server; a development server serves it with the
+    DEV banner and a description restricted to messages that name the dev or test tracker
+  - 503 `{"message": "MCP server is unavailable"}` (after the key check) when the server could not be built at
+    startup; the rest of the application is not affected
+- `GET /api/mcp-setup` - what the Settings → AI block shows about connecting an MCP client (JWT auth; an API key →
+  401; not rate limited). Read-only: `{"url": "<APP_URL>/api/mcp", "connector_name": "Kkal Tracker", "server_name":
+  "kkal-tracker"}`; with `ENVIRONMENT=development` the names are `Kkal Tracker DEV` and `kkal-tracker-dev`.
+  `connector_name` is the proposed name of the claude.ai connector, `server_name` of the Claude Code server
+  (`claude mcp add --transport http <server_name> <url> --header "X-API-Key: <key>"`). It neither creates nor
+  returns a key: the key of a connection is created with `POST /api/api-keys`

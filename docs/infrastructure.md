@@ -49,9 +49,12 @@ See `.env.sample`. The main ones:
 PORT=8080
 JWT_SECRET=...                 # unset ENVIRONMENT means production: a strong JWT_SECRET (32+ chars) is then required
 LOG_LEVEL=debug
-ENVIRONMENT=development        # also makes Settings → AI download the -dev variant of the agent skill
-APP_URL=https://...            # public URL: activation links, CORS origin, base URL of the downloaded skill (no trailing /)
-# TRUSTED_PROXIES=10.42.0.0/16 # CIDR ranges whose X-Forwarded-For is trusted (default: loopback and private networks)
+ENVIRONMENT=development        # also makes Settings → AI download the -dev variant of the agent skill and marks the
+                               # MCP server (/api/mcp) and its skill with [DEV]
+APP_URL=https://...            # public URL: activation links, CORS origin, base URL of the downloaded skill and of the
+                               # MCP endpoint shown in Settings → AI (no trailing /)
+# TRUSTED_PROXIES=10.42.0.0/16 # CIDR ranges whose X-Forwarded-For is trusted (default: loopback and private networks);
+                               # the client IP keys the per-IP rate limits (/api/v1, failed key checks on /api/mcp)
 DATABASE_PATH=./data/app.db
 OPENAI_API_KEY=sk-...          # AI providers are activated when their keys are set; OPENAI_BASE_URL is optional
 GDRIVE_OAUTH_TOKEN={...}       # backups; rclone OAuth2 token

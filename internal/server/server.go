@@ -17,6 +17,7 @@ import (
 	exporthandler "ypeskov/kkal-tracker/internal/handlers/export"
 	"ypeskov/kkal-tracker/internal/handlers/ingredients"
 	languageshandler "ypeskov/kkal-tracker/internal/handlers/languages"
+	"ypeskov/kkal-tracker/internal/handlers/mcpserver"
 	metricshandler "ypeskov/kkal-tracker/internal/handlers/metrics"
 	preferenceshandler "ypeskov/kkal-tracker/internal/handlers/preferences"
 	"ypeskov/kkal-tracker/internal/handlers/profile"
@@ -38,11 +39,15 @@ import (
 	profileservice "ypeskov/kkal-tracker/internal/services/profile"
 	reportsservice "ypeskov/kkal-tracker/internal/services/reports"
 	skillservice "ypeskov/kkal-tracker/internal/services/skill"
+	totalsservice "ypeskov/kkal-tracker/internal/services/totals"
 	weightservice "ypeskov/kkal-tracker/internal/services/weight"
 
 	"github.com/labstack/echo/v5"
 	echomiddleware "github.com/labstack/echo/v5/middleware"
 )
+
+// newMCPHandler builds the MCP endpoint; a variable so that a test can make the build fail
+var newMCPHandler = mcpserver.New
 
 // Server holds all the dependencies and repositories
 type Server struct {
@@ -131,6 +136,7 @@ func (s *Server) Start() *http.Server {
 	apiKeySvc := apikeyservice.New(s.apiKeyRepo, s.logger)
 	skillSvc := skillservice.New(s.config, apiKeySvc, s.logger)
 	preferencesSvc := preferencesservice.New(s.preferenceRepo, s.logger)
+	totalsService := totalsservice.New(calorieService, s.logger)
 
 	authHandler := authhandler.NewHandler(authService, s.logger)
 	calorieHandler := calories.New(calorieService, s.logger)
@@ -221,6 +227,42 @@ func (s *Server) Start() *http.Server {
 	weightHandler.RegisterRoutes(v1Group.Group("/weight"))
 	metricsHandler.RegisterRoutes(v1Group)
 	reportsHandler.RegisterRoutes(v1Group.Group("/reports"))
+
+	// MCP endpoint (API key auth): the tools of /api/v1 and the agent skill for MCP clients.
+	// The key is checked first and the request is counted afterwards: a valid key against the bucket of its user
+	// (api-mcp), a failed check against the bucket of the client IP (api-mcp-auth). See the constants in security.go.
+	mcpAuth := apiKeyMiddleware.RequireAPIKeyOrBearer(
+		newRejectionCounter(s.logger, "api-mcp-auth", apiMCPAuthRateBurst, apiMCPAuthRateInterval))
+	mcpRateLimiter := newUserRateLimiter(s.logger, "api-mcp", apiMCPRateBurst, apiMCPRateInterval)
+	mcpServe := mcpserver.Unavailable
+	mcpHandler, err := newMCPHandler(mcpserver.Services{
+		Calories:    calorieService,
+		Ingredients: ingredientService,
+		Weights:     weightService,
+		Profile:     profileService,
+		Metrics:     metricsService,
+		Reports:     reportsService,
+		Totals:      totalsService,
+	}, mcpserver.Options{
+		Development:         s.config.IsDevelopment(),
+		MaxRequestBodyBytes: maxRequestBodySize,
+		PublicURL:           s.config.AppURL,
+	}, s.logger)
+	if err != nil {
+		// The website and /api/v1 do not depend on the MCP server: they start without it, and the endpoint
+		// answers 503 to an authenticated client
+		s.logger.Error("MCP server cannot be built, /api/mcp is unavailable", "error", err)
+	} else {
+		mcpServe = mcpHandler.Serve
+	}
+	// Every method: the MCP transport answers the ones it does not serve itself (405)
+	apiGroup.Any("/mcp", mcpServe, mcpAuth, mcpRateLimiter)
+	// Nothing lives below the endpoint: an OAuth metadata probe such as /api/mcp/.well-known/... finds a plain 404
+	apiGroup.Any("/mcp/*", mcpserver.NotFound)
+
+	// How to connect an MCP client (JWT auth): read-only, shown in Settings → AI
+	mcpSetupHandler := mcpserver.NewSetupHandler(s.config.AppURL, s.config.IsDevelopment())
+	mcpSetupHandler.RegisterRoutes(apiGroup.Group("", authMiddleware.RequireAuth))
 
 	staticHandler := static.New(s.staticFiles, s.logger)
 	staticHandler.RegisterRoutes(e)

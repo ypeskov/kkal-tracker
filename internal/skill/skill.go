@@ -1,8 +1,10 @@
 // Package skill renders the food logging agent skill (skills/kkal-tracker-food-log) for a server.
 //
-// The repository holds the template only. Rendering fills in what differs between installations: the base URL of
-// the server and, for the development variant, another name and description and a DEV banner, so both variants can
-// be installed in an agent side by side. WithAPIKey then puts the user's API key into the client.
+// The repository holds the template only: SKILL.md is one source with two renderings (template.go). Render builds
+// the zip download: the script commands, the base URL of the server and, for the development variant, another name
+// and description and a DEV banner, so both variants can be installed in an agent side by side; WithAPIKey then
+// puts the user's API key into the client. RenderMCP builds the text the MCP server serves: the tool names of
+// Operations, no client, no key and no base URL.
 package skill
 
 import (
@@ -94,7 +96,12 @@ func Render(src Source, development bool, baseURL string) (*Skill, error) {
 		name = DevelopmentName
 	}
 
-	skillText, err := renderSkillText(src.Skill, development, baseURL)
+	// The zip rendering of the template: the script commands, no MCP tool names
+	templated, err := executeTemplate(src.Skill, Operations, false, "")
+	if err != nil {
+		return nil, err
+	}
+	skillText, err := renderSkillText(templated, development, baseURL)
 	if err != nil {
 		return nil, err
 	}

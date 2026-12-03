@@ -33,6 +33,18 @@ const (
 	apiV1RateBurst    = 20
 	apiV1RateInterval = time.Second
 
+	// MCP endpoint, requests with a valid key: limited per user, not per IP. A claude.ai connector calls from
+	// Anthropic's shared addresses, so a per-IP bucket would be shared by all its users. One client start and one
+	// meal logging take about 10 requests (measured, see docs/api.md); the burst leaves room for several of them.
+	apiMCPRateBurst    = 40
+	apiMCPRateInterval = time.Second
+
+	// MCP endpoint, requests that fail the key check: limited per IP, against key guessing and floods without a
+	// key. Requests with a valid key never touch this bucket, so they cannot be locked out by the failures of
+	// others behind the same address.
+	apiMCPAuthRateBurst    = 20
+	apiMCPAuthRateInterval = time.Second
+
 	// Skill download: every download creates an API key, so 5 at once, then one per minute per user
 	skillDownloadRateBurst    = 5
 	skillDownloadRateInterval = time.Minute
@@ -118,4 +130,12 @@ func rateLimiter(logger *slog.Logger, name string, burst int, interval time.Dura
 			return echo.NewHTTPError(http.StatusTooManyRequests, "Too many requests, please try again later")
 		},
 	})
+}
+
+// newRejectionCounter is a per-IP rate limiter for requests that an authentication check has already refused.
+// The returned function counts the request of c and returns the 429 error once the bucket of its IP is empty, nil
+// otherwise: the caller then answers its own 401. It is a hook of the key check, not a middleware of a route, so
+// that requests which pass the check are not counted.
+func newRejectionCounter(logger *slog.Logger, name string, burst int, interval time.Duration) func(c *echo.Context) error {
+	return newRateLimiter(logger, name, burst, interval)(func(*echo.Context) error { return nil })
 }

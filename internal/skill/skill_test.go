@@ -33,6 +33,9 @@ func fileContent(t *testing.T, s *Skill, path string) string {
 	return ""
 }
 
+// SKILL.md is a template with two renderings, so the zip can no longer be the repository file verbatim. The guard
+// that replaces that comparison: the production zip rendering equals the golden file byte for byte (the file of
+// commit 84ffef1, see TestZipRenderingMatchesTheGoldenFile), and the client is still the source itself.
 func TestRenderProductionKeepsTheSources(t *testing.T) {
 	rendered := mustRender(t, false, ProductionURL)
 
@@ -42,10 +45,11 @@ func TestRenderProductionKeepsTheSources(t *testing.T) {
 	if len(rendered.Files) != 2 {
 		t.Fatalf("files = %d, want SKILL.md and the client only", len(rendered.Files))
 	}
-	for path, source := range map[string]string{SkillFile: Embedded().Skill, ClientFile: Embedded().Client} {
-		if fileContent(t, rendered, path) != source {
-			t.Errorf("%s of the production variant differs from the source", path)
-		}
+	if fileContent(t, rendered, ClientFile) != Embedded().Client {
+		t.Errorf("%s of the production variant differs from the source", ClientFile)
+	}
+	if fileContent(t, rendered, SkillFile) != readGolden(t, zipGoldenFile) {
+		t.Errorf("%s of the production variant differs from %s", SkillFile, zipGoldenFile)
 	}
 }
 

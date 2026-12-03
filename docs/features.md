@@ -103,6 +103,55 @@
     command and bumped in every change of the template (`SKILL.md` or the client). Every download renders the skill
     from the running release, so a release ships the new skill; an installed copy stays as it was until the user
     downloads it again
+  - **MCP delivery** (`/api/mcp`, next to the zip, which stays as it is): Claude connects to the tracker as an MCP
+    server with an ordinary API key and needs no zip, no Python and no manual update
+    - **Primary way: a claude.ai custom connector**, added once in the Claude account and then available in Claude
+      on the web, in the desktop app and on the phone: "Add custom connector", the server URL
+      (`<APP_URL>/api/mcp`), Authentication = "No sign-in" and one request header `x-api-key` with the key. The
+      server has no OAuth and answers the OAuth discovery paths with 404, so the dialog does not propose a sign-in.
+      Request-header authentication is a beta feature of Claude; where it is missing the zip or Claude Code is used
+    - **Second way: Claude Code**, per machine:
+      `claude mcp add --transport http kkal-tracker <APP_URL>/api/mcp --header "X-API-Key: <key>"`
+    - **The key** is an ordinary key of the API Keys tab (created there, by `POST /api/api-keys`, or by a skill
+      download) and is revoked or deleted there. Claude stores the key of a connector and its authentication cannot
+      be edited afterwards: **a connector gets another key only by being removed and added again**
+    - **What a client gets**: 19 tools that mirror the commands of the skill client (food diary, ingredient list,
+      weight, weight goal, profile, health metrics, reports; the profile stays read-only), and the skill itself,
+      served by the running release (`skill://kkal-tracker-food-log/SKILL.md`), so it cannot go stale
+    - **With and without the skill**: Claude Code (2.1.331 or later) loads the skill from the server as
+      `<server name>:kkal-tracker-food-log`. Whether Claude on the web and in the mobile apps loads a skill of a
+      custom connector is not documented by Anthropic: there it is **best effort**. The tools work without it: the
+      tool descriptions and the server instructions carry the rules that protect the data (fetch the ingredient
+      list first, never invent an ingredient ID, unknown is not zero, one atomic call per meal, totals from
+      `get_totals`, confirm before deleting). Without the skill the numbers of a reply are right but its form is
+      free: the reply format (the table with Ккал, Ж, У, Б, Клетчатка) is in the skill only. The zip stays the
+      supported channel for the complete rules wherever the skill does not arrive over MCP
+    - **`get_totals`** does on the server what the `totals` command of the skill client does on the client: the
+      calories and the grams of fats, carbs, proteins and fibre of a meal and of the day, with the same exact
+      arithmetic and the same answer (a test runs both on the same day)
+    - **Large data**: a tool result is capped at 100,000 bytes. A longer ingredient list comes in parts (the last
+      line says so, `offset` continues); a longer list of entries, weigh-ins or report days is refused with the
+      number of items and a request for a shorter period, never cut
+    - **Development server**: the skill has the same name and URI as in production; the instances are told apart
+      by the name of the connection (proposed: `Kkal Tracker DEV` for the connector, `kkal-tracker-dev` for Claude
+      Code). A development server also marks everything it serves: `[DEV]` in the server title, the first line of
+      the instructions and every tool title and description, and the DEV banner and a restricted description in
+      the skill
+    - **One skill source, two renderings**: `skills/kkal-tracker-food-log/SKILL.md` is a template; the zip gets
+      the client commands, the MCP server the tool names. The rules that do not depend on the delivery are written
+      once. `SKILL_VERSION` is the version of both
+    - Settings → AI shows a "Connect via MCP" block below the download: the numbered steps of Claude's "Add custom
+      connector" dialog (Connectors → Add → Add custom connector; "Name" and "MCP server URL", then "Continue";
+      "Authentication" = "No sign-in"; "Request headers" → "Add header" with the name `x-api-key`, the key as
+      "Value" and "Required" ticked), then the Claude Code command; the connector name, the URL, the key and the
+      command each have a copy button (the key's one is disabled until a key was created). The
+      URL and the proposed names come from `GET /api/mcp-setup`. Until a key is created the key box and the command
+      show `YOUR_API_KEY`, so an existing key can be used. "Create a key" calls the ordinary `POST /api/api-keys`
+      with the name `Claude MCP YYYY-MM-DD HH:MM UTC` (built in the browser, in UTC) and no expiry; the key is
+      shown once, only until the tab is left (component state, never stored), and appears on the API Keys tab like
+      any other. The block notes that request headers are a beta feature of Claude, that every click creates a new
+      key, and that replacing the key of a connector means removing the connector and adding it again. The labels
+      of Claude's dialog are quoted in English in all locales
   - After logging a meal the skill replies with the items and a table of calories, fats, carbs, proteins and fibre
     (columns Ккал, Ж, У, Б, Клетчатка) for the meal and for the day. Calories come from the server, the grams from
     the client command `totals`, which adds up the entries of the diary day and checks them against the server's

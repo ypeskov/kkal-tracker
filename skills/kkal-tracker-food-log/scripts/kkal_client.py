@@ -49,7 +49,7 @@ API_KEY = "API_KEY_HERE"
 
 # The version of the whole skill (SKILL.md and this client): the date of the last change of either file.
 # Bump it in every change of the skill template.
-SKILL_VERSION = "2026-11-30"
+SKILL_VERSION = "2026-12-03"
 
 # Assembled from parts: the download replaces the only literal placeholder, the one in the line above
 API_KEY_PLACEHOLDER = "API_KEY_" + "HERE"
