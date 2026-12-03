@@ -1,5 +1,6 @@
 import { skillsService, SkillDownloadError } from '@/api/skills';
 import NotificationPopup from '@/components/NotificationPopup';
+import McpConnectBlock from '@/components/settings/McpConnectBlock';
 import { downloadBlob } from '@/utils/download';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Download, TriangleAlert } from 'lucide-react';
@@ -34,61 +35,67 @@ export default function AiTab() {
   });
 
   return (
-    <div className="bg-white rounded-lg shadow-md p-6">
-      <h3 className="text-xl font-semibold text-gray-800 mb-2">{t('settings.ai.title')}</h3>
-      <p className="text-gray-600 mb-6">{t('settings.ai.description')}</p>
+    <div className="space-y-6">
+      {/* Skill download (zip) */}
+      <div className="bg-white rounded-lg shadow-md p-6">
+        <h3 className="text-xl font-semibold text-gray-800 mb-2">{t('settings.ai.title')}</h3>
+        <p className="text-gray-600 mb-6">{t('settings.ai.description')}</p>
 
-      <div className="space-y-6">
-        {/* Download */}
-        <div className="space-y-3">
-          <button
-            onClick={() => downloadMutation.mutate()}
-            disabled={downloadMutation.isPending}
-            className="inline-flex items-center gap-2 px-6 py-2 bg-blue-500 text-white rounded-md hover:bg-blue-600 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
-          >
-            <Download size={18} />
-            {downloadMutation.isPending ? t('settings.ai.preparing') : t('settings.ai.download')}
-          </button>
-          <p className="text-sm text-gray-600">{t('settings.ai.keyNote')}</p>
-        </div>
+        <div className="space-y-6">
+          {/* Download */}
+          <div className="space-y-3">
+            <button
+              onClick={() => downloadMutation.mutate()}
+              disabled={downloadMutation.isPending}
+              className="inline-flex items-center gap-2 px-6 py-2 bg-blue-500 text-white rounded-md hover:bg-blue-600 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
+            >
+              <Download size={18} />
+              {downloadMutation.isPending ? t('settings.ai.preparing') : t('settings.ai.download')}
+            </button>
+            <p className="text-sm text-gray-600">{t('settings.ai.keyNote')}</p>
+          </div>
 
-        {/* Install steps */}
-        <div>
-          <h4 className="text-lg font-semibold text-gray-800 mb-3">{t('settings.ai.install.title')}</h4>
-          <ol className="ml-5 list-decimal space-y-2 text-sm text-gray-700">
-            <li>
+          {/* Install steps */}
+          <div>
+            <h4 className="text-lg font-semibold text-gray-800 mb-3">{t('settings.ai.install.title')}</h4>
+            <ol className="ml-5 list-decimal space-y-2 text-sm text-gray-700">
+              <li>
+                <Trans
+                  i18nKey="settings.ai.install.step1"
+                  values={{ domain: window.location.host }}
+                  components={{ code: <code className={codeClassName} /> }}
+                />
+              </li>
+              <li>{t('settings.ai.install.step2')}</li>
+              <li>{t('settings.ai.install.step3')}</li>
+            </ol>
+            <p className="mt-3 text-sm text-gray-700">
               <Trans
-                i18nKey="settings.ai.install.step1"
-                values={{ domain: window.location.host }}
+                i18nKey="settings.ai.install.claudeCode"
+                values={{ path: '~/.claude/skills/' }}
                 components={{ code: <code className={codeClassName} /> }}
               />
-            </li>
-            <li>{t('settings.ai.install.step2')}</li>
-            <li>{t('settings.ai.install.step3')}</li>
-          </ol>
-          <p className="mt-3 text-sm text-gray-700">
-            <Trans
-              i18nKey="settings.ai.install.claudeCode"
-              values={{ path: '~/.claude/skills/' }}
-              components={{ code: <code className={codeClassName} /> }}
-            />
-          </p>
+            </p>
+          </div>
+
+          {/* Secret key warning */}
+          <div className="flex items-start gap-2 text-sm text-amber-600">
+            <TriangleAlert size={18} className="flex-shrink-0 mt-0.5" />
+            <p>{t('settings.ai.warning')}</p>
+          </div>
         </div>
 
-        {/* Secret key warning */}
-        <div className="flex items-start gap-2 text-sm text-amber-600">
-          <TriangleAlert size={18} className="flex-shrink-0 mt-0.5" />
-          <p>{t('settings.ai.warning')}</p>
-        </div>
+        {notification && (
+          <NotificationPopup
+            type={notification.type}
+            message={notification.message}
+            onClose={() => setNotification(null)}
+          />
+        )}
       </div>
 
-      {notification && (
-        <NotificationPopup
-          type={notification.type}
-          message={notification.message}
-          onClose={() => setNotification(null)}
-        />
-      )}
+      {/* MCP connection */}
+      <McpConnectBlock />
     </div>
   );
 }

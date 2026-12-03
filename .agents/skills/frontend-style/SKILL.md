@@ -75,6 +75,43 @@ Secondary / outline:
 <button className="px-4 py-2 border border-gray-300 rounded-md hover:bg-gray-50 transition-colors">
 ```
 
+## Copyable values
+A read-only value the user copies (URL, key, command): a `code` box that wraps inside itself plus an icon button,
+with the copy feedback of the API Keys tab (`Check` icon and `settings.apiKeys.created.copied` for 2 s). The
+accessible name goes on the wrapper (`role="group"`): a `code` element does not take one. The status element is
+always rendered and filled when copied, otherwise it is not announced reliably. Reference: `CopyBox` in
+`components/settings/McpConnectBlock.tsx`.
+```tsx
+<div role="group" aria-label={label}>
+  <div className="flex items-start gap-2">
+    <code className="flex-1 min-w-0 px-3 py-2 text-sm font-mono break-all bg-gray-50 border border-gray-200 rounded-md text-gray-800">
+      {value}
+    </code>
+    <button
+      type="button"
+      aria-label={`${t('settings.apiKeys.created.copy')}: ${label}`}
+      className="flex-shrink-0 p-2 text-gray-500 hover:text-blue-600 disabled:text-gray-300 disabled:cursor-not-allowed transition-colors"
+    >
+      {copied ? <Check size={18} className="text-green-600" /> : <Copy size={18} />}
+    </button>
+  </div>
+  <p role="status" className={copied ? 'mt-1 text-sm text-green-600' : 'sr-only'}>
+    {copied ? t('settings.apiKeys.created.copied') : ''}
+  </p>
+</div>
+```
+
+## List markers (temporary workaround)
+`web/src/styles/global.css` has `li { list-style: none }` outside the Tailwind layers, so `list-decimal` /
+`list-disc` on an `ol` / `ul` shows no markers anywhere. This is a known defect with a follow-up task: remove that
+rule (Tailwind's preflight already resets the lists). **Until then, and only where the markers are essential**
+(numbered steps), an important utility on the items is the workaround:
+```tsx
+<ol className="ml-5 space-y-3 text-sm text-gray-700 [&>li]:list-decimal!">
+```
+It is not a pattern to spread: when the rule is removed, replace it with plain `list-decimal` on the `ol` (used in
+`McpConnectBlock.tsx`) and delete this section.
+
 ## Replacing old CSS classes
 | Old class | Replacement |
 |-----------|-------------|

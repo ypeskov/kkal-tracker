@@ -300,7 +300,44 @@
       "warning": "The zip file contains a secret key. It gives read and write access to your food diary, ingredient list, weight history and weight goal, and read-only access to your profile, health metrics and reports. Do not share it. If it leaks, delete the key on the API Keys tab and download the skill again.",
       "downloadSuccess": "Skill downloaded. A new API key was created.",
       "error": "Could not prepare the skill. Please try again.",
-      "tooManyRequests": "Too many downloads. Please try again in a minute."
+      "tooManyRequests": "Too many downloads. Please try again in a minute.",
+      "mcp": {
+        "title": "Connect via MCP",
+        "intro": "Connect Claude to your tracker without installing anything. A connector is added once to your Claude account and then works in Claude on the web, in the desktop app and on the phone.",
+        "skillNote": "Where Claude does not load the skill from the server, the tools still work; the zip file above remains the way to get the complete rules.",
+        "setupError": "Could not load the connection details. Please try again.",
+        "retry": "Try again",
+        "copyFailed": "Could not copy. Select the text and copy it manually.",
+        "fields": {
+          "name": "Connector name",
+          "url": "Server URL",
+          "key": "API key",
+          "command": "Claude Code command"
+        },
+        "key": {
+          "create": "Create a key",
+          "creating": "Creating…",
+          "placeholderNote": "Until you create a key, the instructions below show <code>{{placeholder}}</code>: replace it with a key you already have, or create a new one here.",
+          "note": "A created key is shown only now, until you leave this tab. Every click creates a new key. Keys are deleted on the API Keys tab; deleting or replacing the key of a connector means removing the connector and adding it again.",
+          "created": "Key created. It is now shown in the instructions below: copy it right away, it will not be shown again.",
+          "error": "Could not create the key. Please try again."
+        },
+        "connector": {
+          "title": "Claude (web, desktop, mobile)",
+          "step1": "In Claude, open “Connectors”, press “Add” and choose “Add custom connector”.",
+          "step2": "“Name”: enter a name for the connector, for example:",
+          "step3": "“MCP server URL”: paste this address, then press “Continue”:",
+          "step4": "“Authentication”: choose “No sign-in”. Do not choose “Sign in now” or “Sign in when needed”, even if one of them is preselected.",
+          "step5": "“Request headers”: press “Add header”, choose <code>{{header}}</code> in the list of header names, tick “Required” and paste the key into “Value”, the key alone with nothing around it:",
+          "note": "Request headers are a beta feature of Claude and may be missing in your account; in that case use the zip skill above or Claude Code. Claude stores the key and does not show it again. The key of an existing connector cannot be changed: to replace the key, remove the connector and add it again."
+        },
+        "claudeCode": {
+          "title": "Claude Code",
+          "description": "Run this command in a terminal on the machine where Claude Code is installed:",
+          "skillNote": "From version {{version}} Claude Code also receives the skill from the server."
+        },
+        "warning": "The key is secret and gives the same access as the key in the zip file: read and write access to your food diary, ingredient list, weight history and weight goal, and read-only access to your profile, health metrics and reports. It is stored in your Claude account (connector) or in the shell history and the client configuration (Claude Code). Do not share it. If it leaks, delete the key on the API Keys tab."
+      }
     }
   },
   "ai": {
