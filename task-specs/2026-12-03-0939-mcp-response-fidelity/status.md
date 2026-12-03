@@ -1,8 +1,8 @@
 # Task Status: MCP response fidelity
 
 ## Current Phase
-**Phase**: `devops`
-**Assigned to**: `devops-engineer`
+**Phase**: `done`
+**Assigned to**: —
 **Updated**: 2026-12-03
 
 Chain (backend only): Backend Dev → Backend Review → Security Review → QA Review → BA Acceptance → DevOps.
@@ -169,6 +169,7 @@ index 50cf42e..d364926 100644
 | 2026-12-03 | qa-review | security-reviewer | Security re-review of the delta (tests, commit id check in `build-and-push.sh`): clean, no report |
 | 2026-12-03 | ba-acceptance | qa-engineer | QA re-review clean: both former mutation survivors are caught (`kg_per_day` with 3 decimals; a database error of `Update` answered as not found); `go vet`, `go test ./...` green, short race pass green; report deleted |
 | 2026-12-03 | devops | business-analyst | BA acceptance: accepted, 46 of 47 criteria met, 0 unmet; 1 open (user approval of the zip wording). Three items wait for the user and block only the commit; the image build is a DevOps check |
+| 2026-12-03 | done | orchestrator | Released as v5.20.1 (image built from master, skill commit suffix 9fb83cf); pod Running, no errors in the log. Tool calls with a key on production are left to the user |
 
 ## Review Iterations
 - **Iteration 1**: 2026-12-03 — backend review: returned to the developer. `rounded` can answer `-0` (`mcpserver/output.go`); the `deploy` skill does not mention `SKILL_COMMIT`. Report: `agent-reviews/backend-review.md`
