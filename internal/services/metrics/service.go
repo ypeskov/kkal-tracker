@@ -64,13 +64,18 @@ func (s *Service) GetHealthMetrics(userID int) (*HealthMetrics, error) {
 		if user.ActivityLevel != nil {
 			activityLevel = ActivityLevel(*user.ActivityLevel)
 		}
+		// The source says whose multiplier is in the TDEE: a stored level without a multiplier is calculated as
+		// sedentary too, while activity_level keeps showing the stored text
+		source := ActivitySourceProfile
 		multiplier, ok := ActivityMultipliers[activityLevel]
-		if !ok {
+		if user.ActivityLevel == nil || !ok {
 			multiplier = ActivityMultipliers[ActivitySedentary]
+			source = ActivitySourceDefault
 		}
 		tdee := bmr * multiplier
 		metrics.TDEE = &tdee
 		metrics.ActivityLevel = string(activityLevel)
+		metrics.ActivityLevelSource = source
 	}
 
 	// Generate health status message

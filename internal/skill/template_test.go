@@ -15,7 +15,7 @@ import (
 
 // The golden files of the MCP rendering are generated, never edited by hand: go test ./internal/skill -update-golden.
 // The flag does NOT rewrite the zip golden file. That file is the definition of "the zip did not change": it is
-// SKILL.md of commit 84ffef1, the last release before the template, and zipGoldenSHA256 pins it. An intended change
+// the approved text of the zip skill (see zipGoldenSHA256 for its history), and zipGoldenSHA256 pins it. An intended change
 // of the zip text therefore takes two deliberate steps (see zipGoldenSHA256), and review the diff
 // of both files: one edit of the template shows its effect on both renderings.
 var updateGolden = flag.Bool("update-golden", false, "rewrite the golden files of the skill renderings")
@@ -35,18 +35,24 @@ func readGolden(t *testing.T, name string) string {
 	return string(content)
 }
 
-// zipGoldenSHA256 is the sha256 of testdata/zip_production.golden.md, which is SKILL.md of commit 84ffef1
-// (git show 84ffef1:skills/kkal-tracker-food-log/SKILL.md | sha256sum): the text every user of the zip skill has.
-// It may change only together with the golden file, and only with the user's line-by-line approval of the changed
-// text of the zip skill. No flag updates either of them: edit the golden file to the approved text and put its
-// new hash here.
-const zipGoldenSHA256 = "5eec71d957a4aa2e51ed113590af27419f53da0dda818f6b9850b6926a8ed1ae"
+// zipGoldenSHA256 is the sha256 of testdata/zip_production.golden.md (sha256sum of the file): the approved text of
+// the zip skill. It may change only together with the golden file, and only with the user's line-by-line approval
+// of the changed text of the zip skill. No flag updates either of them: edit the golden file to the approved text
+// and put its new hash here.
+//
+// History of the approved text:
+//   - 5eec71d9...: SKILL.md of commit 84ffef1 (v5.19.0), the last release before the template
+//   - cd553426...: the same text with three sentences changed (MCP response fidelity): Weight → Record says that the
+//     answer of add-weight is the stored weigh-in (it used to carry the current time), Profile and health metrics
+//     says that a tdee without an activity level in the profile assumes sedentary, and the version question is
+//     answered with the version the client prints (a date with a commit suffix), not a date
+const zipGoldenSHA256 = "cd553426b251c02b1ed949c435012e824c29542fa683643f3e7cbba771feacfe"
 
 // The golden file itself is pinned: regenerating or editing it does not make a drifted zip rendering pass
 func TestZipGoldenFileIsTheApprovedText(t *testing.T) {
 	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(readGolden(t, zipGoldenFile)))); got != zipGoldenSHA256 {
 		t.Errorf("testdata/%s has the sha256 %s, want %s: the file is not the approved text of the zip skill "+
-			"(SKILL.md of commit 84ffef1). See the comment of zipGoldenSHA256", zipGoldenFile, got, zipGoldenSHA256)
+			"(see the comment of zipGoldenSHA256)", zipGoldenFile, got, zipGoldenSHA256)
 	}
 }
 
@@ -87,7 +93,7 @@ func mustRenderMCP(t *testing.T, development bool) *MCPSkill {
 	return rendered
 }
 
-// The production zip rendering is the file of commit 84ffef1 byte for byte
+// The production zip rendering is the approved text byte for byte
 func TestZipRenderingMatchesTheGoldenFile(t *testing.T) {
 	rendered := mustRender(t, false, ProductionURL)
 	checkGolden(t, zipGoldenFile, fileContent(t, rendered, SkillFile))

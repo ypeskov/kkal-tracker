@@ -24,9 +24,13 @@ COPY --from=frontend /app/web/dist ./web/dist
 
 # Build a static binary for Linux
 ARG TARGETOS TARGETARCH
+# The short id of the last commit that changed the skill template, the suffix of the skill version. .git is not in
+# the build context, so build-and-push.sh passes it; without it the version is the date alone.
+ARG SKILL_COMMIT=""
 RUN --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} \
-    go build -trimpath -ldflags="-s -w" -o /out/kkal-tracker ./cmd/web/main.go
+    go build -trimpath -ldflags="-s -w -X ypeskov/kkal-tracker/internal/skill.TemplateCommit=${SKILL_COMMIT}" \
+    -o /out/kkal-tracker ./cmd/web/main.go
 
 # Stage 3: Create the final image
 FROM gcr.io/distroless/static-debian13:nonroot AS prod

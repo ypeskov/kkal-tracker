@@ -75,8 +75,9 @@ func (s *Service) aggregateWeightData(weightHistory []*models.WeightHistory) []W
 	for date, weights := range weightByDay {
 		avgWeight := s.calculateAverage(weights)
 		weightPoints = append(weightPoints, WeightDataPoint{
-			Date:   date,
-			Weight: avgWeight,
+			Date:    date,
+			Weight:  avgWeight,
+			Entries: len(weights),
 		})
 	}
 

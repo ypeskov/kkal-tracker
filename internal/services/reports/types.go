@@ -4,6 +4,9 @@ package reports
 type WeightDataPoint struct {
 	Date   string  `json:"date"`
 	Weight float64 `json:"weight"`
+	// Entries is the number of weigh-ins of the day: with one, Weight is that stored value and not a calculated
+	// average. It is not part of the JSON of the routes: the MCP tool get_report rounds by it.
+	Entries int `json:"-"`
 }
 
 // CalorieDataPoint represents daily calorie data

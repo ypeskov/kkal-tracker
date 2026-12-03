@@ -278,7 +278,7 @@ var devTitle = regexp.MustCompile(`(?m)^# Kkal Tracker: food diary logging \(DEV
 func TestSkillDownloadMatchesTheRepository(t *testing.T) {
 	// SKILL.md of the repository is a template with two renderings (zip and MCP), so the zip is compared with the
 	// golden file of its production rendering instead: internal/skill pins that the golden file is what the template
-	// renders, and it was taken byte for byte from the last release before the template (commit 84ffef1).
+	// renders, and that the golden file is the approved text of the zip skill (its sha256 is pinned there).
 	// The client is still the repository file itself.
 	template := make(map[string]string)
 	for path, source := range map[string]string{

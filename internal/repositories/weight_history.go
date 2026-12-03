@@ -2,6 +2,7 @@ package repositories
 
 import (
 	"database/sql"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -24,6 +25,30 @@ func NewWeightHistoryRepository(db *sql.DB, logger *slog.Logger, dialect Dialect
 	}
 }
 
+// weightEntryRow is a row of weight_history with the columns id, user_id, weight, recorded_at, created_at:
+// *sql.Row and *sql.Rows
+type weightEntryRow interface {
+	Scan(dest ...any) error
+}
+
+// scanWeightEntry reads an entry the same way for every query, so that the answer of a write (RETURNING) and a
+// read of the same row cannot differ
+func scanWeightEntry(row weightEntryRow) (*models.WeightHistory, error) {
+	var entry models.WeightHistory
+	if err := row.Scan(&entry.ID, &entry.UserID, &entry.Weight, &entry.RecordedAt, &entry.CreatedAt); err != nil {
+		return nil, err
+	}
+	return &entry, nil
+}
+
+// writtenTime is the recorded_at a write stores: the date that was passed, or the current time without one
+func writtenTime(recordedAt *time.Time) time.Time {
+	if recordedAt != nil {
+		return *recordedAt
+	}
+	return time.Now()
+}
+
 func (r *WeightHistoryRepositoryImpl) GetByUserID(userID int) ([]*models.WeightHistory, error) {
 	r.logger.Debug("Getting weight history", slog.Int("user_id", userID))
 
@@ -40,11 +65,11 @@ func (r *WeightHistoryRepositoryImpl) GetByUserID(userID int) ([]*models.WeightH
 
 	var history []*models.WeightHistory
 	for rows.Next() {
-		var entry models.WeightHistory
-		if err := rows.Scan(&entry.ID, &entry.UserID, &entry.Weight, &entry.RecordedAt, &entry.CreatedAt); err != nil {
+		entry, err := scanWeightEntry(rows)
+		if err != nil {
 			return nil, err
 		}
-		history = append(history, &entry)
+		history = append(history, entry)
 	}
 
 	return history, rows.Err()
@@ -69,11 +94,11 @@ func (r *WeightHistoryRepositoryImpl) GetByUserIDAndDateRange(userID int, dateFr
 
 	var history []*models.WeightHistory
 	for rows.Next() {
-		var entry models.WeightHistory
-		if err := rows.Scan(&entry.ID, &entry.UserID, &entry.Weight, &entry.RecordedAt, &entry.CreatedAt); err != nil {
+		entry, err := scanWeightEntry(rows)
+		if err != nil {
 			return nil, err
 		}
-		history = append(history, &entry)
+		history = append(history, entry)
 	}
 
 	return history, rows.Err()
@@ -87,16 +112,15 @@ func (r *WeightHistoryRepositoryImpl) GetLatestByUserID(userID int) (*models.Wei
 		return nil, err
 	}
 
-	var entry models.WeightHistory
-	err = r.db.QueryRow(query, userID).Scan(&entry.ID, &entry.UserID, &entry.Weight, &entry.RecordedAt, &entry.CreatedAt)
+	entry, err := scanWeightEntry(r.db.QueryRow(query, userID))
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil // No weight history yet
 		}
 		return nil, err
 	}
 
-	return &entry, nil
+	return entry, nil
 }
 
 func (r *WeightHistoryRepositoryImpl) GetLatestByUserIDOnOrBefore(userID int, date string) (*models.WeightHistory, error) {
@@ -107,16 +131,15 @@ func (r *WeightHistoryRepositoryImpl) GetLatestByUserIDOnOrBefore(userID int, da
 		return nil, err
 	}
 
-	var entry models.WeightHistory
-	err = r.db.QueryRow(query, userID, date).Scan(&entry.ID, &entry.UserID, &entry.Weight, &entry.RecordedAt, &entry.CreatedAt)
+	entry, err := scanWeightEntry(r.db.QueryRow(query, userID, date))
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil // Nothing recorded by that day
 		}
 		return nil, err
 	}
 
-	return &entry, nil
+	return entry, nil
 }
 
 func (r *WeightHistoryRepositoryImpl) Create(userID int, weight float64, recordedAt *time.Time) (*models.WeightHistory, error) {
@@ -129,29 +152,9 @@ func (r *WeightHistoryRepositoryImpl) Create(userID int, weight float64, recorde
 		return nil, err
 	}
 
-	var result sql.Result
-	if recordedAt != nil {
-		result, err = r.db.Exec(query, userID, weight, recordedAt)
-	} else {
-		result, err = r.db.Exec(query, userID, weight, time.Now())
-	}
-
-	if err != nil {
-		return nil, err
-	}
-
-	id, err := result.LastInsertId()
-	if err != nil {
-		return nil, err
-	}
-
-	return &models.WeightHistory{
-		ID:         int(id),
-		UserID:     userID,
-		Weight:     weight,
-		RecordedAt: time.Now(),
-		CreatedAt:  time.Now(),
-	}, nil
+	// The answer is the stored row, read by the statement that writes it: there is no second query that could
+	// fail after the insert and make a client repeat it
+	return scanWeightEntry(r.db.QueryRow(query, userID, weight, writtenTime(recordedAt)))
 }
 
 func (r *WeightHistoryRepositoryImpl) Update(id, userID int, weight float64, recordedAt *time.Time) (*models.WeightHistory, error) {
@@ -165,32 +168,17 @@ func (r *WeightHistoryRepositoryImpl) Update(id, userID int, weight float64, rec
 		return nil, err
 	}
 
-	// Without a date the entry moves to the current time; the time that is written is the one returned
-	writtenAt := time.Now()
-	if recordedAt != nil {
-		writtenAt = *recordedAt
-	}
-
-	result, err := r.db.Exec(query, weight, writtenAt, id, userID)
+	// The answer is the stored row (RETURNING), with the created_at of the entry; no row means that the entry
+	// does not exist or belongs to another user
+	entry, err := scanWeightEntry(r.db.QueryRow(query, weight, writtenTime(recordedAt), id, userID))
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
 		return nil, err
 	}
 
-	rowsAffected, err := result.RowsAffected()
-	if err != nil {
-		return nil, err
-	}
-
-	if rowsAffected == 0 {
-		return nil, ErrNotFound
-	}
-
-	return &models.WeightHistory{
-		ID:         id,
-		UserID:     userID,
-		Weight:     weight,
-		RecordedAt: writtenAt,
-	}, nil
+	return entry, nil
 }
 
 func (r *WeightHistoryRepositoryImpl) Delete(id, userID int) error {

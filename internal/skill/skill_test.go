@@ -34,8 +34,8 @@ func fileContent(t *testing.T, s *Skill, path string) string {
 }
 
 // SKILL.md is a template with two renderings, so the zip can no longer be the repository file verbatim. The guard
-// that replaces that comparison: the production zip rendering equals the golden file byte for byte (the file of
-// commit 84ffef1, see TestZipRenderingMatchesTheGoldenFile), and the client is still the source itself.
+// that replaces that comparison: the production zip rendering equals the golden file byte for byte (the approved
+// text of the zip skill, see zipGoldenSHA256), and the client is still the source itself.
 func TestRenderProductionKeepsTheSources(t *testing.T) {
 	rendered := mustRender(t, false, ProductionURL)
 

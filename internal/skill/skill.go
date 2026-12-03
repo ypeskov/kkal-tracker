@@ -110,6 +110,11 @@ func Render(src Source, development bool, baseURL string) (*Skill, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The version command of the downloaded client prints the version of this build
+	client, err = withEffectiveVersion(client)
+	if err != nil {
+		return nil, err
+	}
 	if err := checkKeyPlaceholder(skillText, client); err != nil {
 		return nil, err
 	}

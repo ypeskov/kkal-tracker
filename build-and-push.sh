@@ -71,9 +71,19 @@ done
 echo "Cleaning local web/dist directory..."
 rm -rf web/dist
 
+# The skill version gets the id of the last commit that changed the skill template as its suffix. .git is not in
+# the Docker context, so the id is computed here; empty (no git, no such commit) means no suffix.
+SKILL_COMMIT="$(git log -1 --format=%h -- skills/kkal-tracker-food-log/ 2>/dev/null || true)"
+if [[ -n "$SKILL_COMMIT" && ! "$SKILL_COMMIT" =~ ^[0-9a-f]{7,40}$ ]]; then
+    # The value goes into the linker flags: anything but a commit id stops the build
+    echo "Error: unexpected skill template commit id '${SKILL_COMMIT}'"
+    exit 1
+fi
+echo "Skill template commit: ${SKILL_COMMIT:-none}"
+
 # Build the image without cache (always fresh build)
 echo "Building ${IMAGE_NAME}:${TAG} (no cache)..."
-docker build --no-cache --pull $PLATFORM_ARG -t "${IMAGE_NAME}:${TAG}" -t "${IMAGE_NAME}:latest" .
+docker build --no-cache --pull $PLATFORM_ARG --build-arg "SKILL_COMMIT=${SKILL_COMMIT}" -t "${IMAGE_NAME}:${TAG}" -t "${IMAGE_NAME}:latest" .
 
 # Push the image if requested
 if [ "$PUSH" == true ]; then

@@ -524,11 +524,11 @@ func TestMCPWeights(t *testing.T) {
 	if got := list(map[string]any{"to": day(20)}); !slices.Equal(ids(got), []int{old}) {
 		t.Errorf("list_weights to = %v, want the weigh-in of 40 days ago", ids(got))
 	}
-	// The same list as /api/v1
+	// The same list as /api/v1, without the user_id of the route
 	user.key(client)
 	viaV1 := client.expect(http.StatusOK, http.MethodGet, "/api/v1/weight?from="+day(45)+"&to="+day(0), nil, nil)
-	if got := session.ok("list_weights", map[string]any{"from": day(45), "to": day(0)}, nil); compactJSON(t, got) != compactJSON(t, viaV1.Body.String()) {
-		t.Errorf("list_weights = %s\nwant the /api/v1 list %s", got, viaV1.Body.String())
+	if got := session.ok("list_weights", map[string]any{"from": day(45), "to": day(0)}, nil); compactJSON(t, got) != weighInsAsTool(t, viaV1.Body.String()) {
+		t.Errorf("list_weights = %s\nwant the /api/v1 list without user_id: %s", got, viaV1.Body.String())
 	}
 	for _, arguments := range []map[string]any{{"all": true, "from": day(5)}, {"all": true, "to": day(5)}, {"all": true, "from": day(9), "to": day(5)}} {
 		session.fails("list_weights", arguments, "all", "from or to")
@@ -616,7 +616,8 @@ func TestMCPGoalProfileMetricsReport(t *testing.T) {
 		t.Errorf("a goal exists after rejected set_goal calls: %s", text)
 	}
 
-	// A goal with a deadline; the answer is the progress, as GET /api/v1/profile/goal
+	// A goal with a deadline; the answer is the progress, as GET /api/v1/profile/goal with its calculated numbers
+	// rounded
 	type goal struct {
 		TargetWeight  float64    `json:"target_weight"`
 		TargetDate    *time.Time `json:"target_date"`
@@ -632,8 +633,8 @@ func TestMCPGoalProfileMetricsReport(t *testing.T) {
 	}
 	user.key(client)
 	viaV1 := client.expect(http.StatusOK, http.MethodGet, "/api/v1/profile/goal", nil, nil)
-	if got := session.ok("get_goal", nil, nil); compactJSON(t, got) != compactJSON(t, viaV1.Body.String()) || got != text {
-		t.Errorf("get_goal = %s\nwant the /api/v1 answer %s", got, viaV1.Body.String())
+	if got := session.ok("get_goal", nil, nil); compactJSON(t, got) != goalAsTool(t, viaV1.Body.String()) || got != text {
+		t.Errorf("get_goal = %s\nwant the /api/v1 answer with rounded numbers: %s", got, viaV1.Body.String())
 	}
 
 	// A rejected change leaves the goal with its deadline
@@ -661,12 +662,15 @@ func TestMCPGoalProfileMetricsReport(t *testing.T) {
 	otherSession := env.connect(other.apiKey)
 	otherSession.fails("set_goal", map[string]any{"target_weight": 75, "no_target_date": true}, "No weight data available")
 
-	// get_profile and get_metrics: the fields of their /api/v1 routes
-	for tool, path := range map[string]string{"get_profile": "/api/v1/profile", "get_metrics": "/api/v1/metrics"} {
-		viaV1 := client.expect(http.StatusOK, http.MethodGet, path, nil, nil)
-		if got := session.ok(tool, nil, nil); compactJSON(t, got) != compactJSON(t, viaV1.Body.String()) {
-			t.Errorf("%s = %s\nwant the /api/v1 answer %s", tool, got, viaV1.Body.String())
-		}
+	// get_profile: the answer of its /api/v1 route. get_metrics: the fields of its route with whole calories, and
+	// the source of the activity level (the profile of this user has one)
+	viaV1 = client.expect(http.StatusOK, http.MethodGet, "/api/v1/profile", nil, nil)
+	if got := session.ok("get_profile", nil, nil); compactJSON(t, got) != compactJSON(t, viaV1.Body.String()) {
+		t.Errorf("get_profile = %s\nwant the /api/v1 answer %s", got, viaV1.Body.String())
+	}
+	viaV1 = client.expect(http.StatusOK, http.MethodGet, "/api/v1/metrics", nil, nil)
+	if got := session.ok("get_metrics", nil, nil); compactJSON(t, got) != metricsAsTool(t, viaV1.Body.String(), "profile") {
+		t.Errorf("get_metrics = %s\nwant the /api/v1 answer with whole calories and the source profile: %s", got, viaV1.Body.String())
 	}
 	if profile := session.ok("get_profile", nil, nil); !strings.Contains(profile, `"email":"`+email+`"`) || !strings.Contains(profile, `"height":180`) {
 		t.Errorf("get_profile = %s", profile)

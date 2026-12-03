@@ -15,6 +15,14 @@
   embeds only the two listed skill files anyway
 - `build-and-push.sh TAG [--push] [--platform=PLATFORM]`: always `--no-cache`, removes `web/dist/` first, tags `TAG`
   and `latest`, writes `vTAG` to `version.txt`. Called by `deploy.sh`; production images are built only from `master`
+- **Build argument `SKILL_COMMIT`**: the short id of the last commit that changed the skill template
+  (`git log -1 --format=%h -- skills/kkal-tracker-food-log/`), the suffix of the skill version
+  (`2026-12-03+8ef32b6`). `.git` is not in the Docker context, so `build-and-push.sh` computes it on the host and
+  passes `--build-arg SKILL_COMMIT=...`; the `Dockerfile` puts it into the binary with
+  `-ldflags "-X ypeskov/kkal-tracker/internal/skill.TemplateCommit=..."`. `deploy.sh` builds from the `master`
+  checkout after the merge, so the id is the one of the released commit. `make build` (and Air, which runs it)
+  passes the same flag. Without a value (a plain `docker build`, `go build`, `go run`, the tests) the version is
+  the date alone; a value that is not 7–40 hex characters is ignored with a warning in the log at startup
 - Image: `ypeskov/kcal-tracker`. Build for the host architecture, without `--platform`
 
 ## Kubernetes

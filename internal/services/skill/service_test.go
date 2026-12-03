@@ -268,3 +268,30 @@ func TestKeyName(t *testing.T) {
 		t.Errorf("KeyName = %q", got)
 	}
 }
+
+// A build-time skill commit that is not a commit id is reported once when the service is built; an empty or a valid
+// one is not. The value itself is not logged.
+func TestBuildCommitWarning(t *testing.T) {
+	for _, tt := range []struct {
+		commit   string
+		wantWarn bool
+	}{{"", false}, {"8ef32b6", false}, {"not-a-commit", true}, {`8ef32b6"; rm -rf`, true}} {
+		previous := skillfiles.TemplateCommit
+		skillfiles.TemplateCommit = tt.commit
+		var logs bytes.Buffer
+		newTestService(&config.Config{AppURL: "https://kcal.example.test"}, &fakeAPIKeyService{}, &logs)
+		skillfiles.TemplateCommit = previous
+
+		warned := strings.Contains(logs.String(), "level=WARN") && strings.Contains(logs.String(), "skill version has no commit suffix")
+		// Once, not once per download or per check
+		if count := strings.Count(logs.String(), "skill version has no commit suffix"); tt.wantWarn && count != 1 {
+			t.Errorf("commit %q: the warning is logged %d times, want once", tt.commit, count)
+		}
+		if warned != tt.wantWarn {
+			t.Errorf("commit %q: warning logged = %v, want %v; log: %s", tt.commit, warned, tt.wantWarn, logs.String())
+		}
+		if tt.wantWarn && strings.Contains(logs.String(), tt.commit) {
+			t.Errorf("commit %q: the log contains the invalid value: %s", tt.commit, logs.String())
+		}
+	}
+}

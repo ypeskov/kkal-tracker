@@ -74,7 +74,7 @@ The skill itself:
 python scripts/kkal_client.py version                # the version of this skill (no request)
 ```
 
-When the user asks which version of the skill is installed, run `version` and tell them the date it prints.
+When the user asks which version of the skill is installed, run `version` and tell them the version it prints.
 
 ## Workflow
 
@@ -294,7 +294,7 @@ python scripts/kkal_client.py delete-ingredient 94
 Use it when the user reports or asks about their weight: "вешу 79.4", "сегодня 80 ровно", "запиши вес 80 за вчера", "исправь вчерашний вес", "удали взвешивание", "какой у меня вес", "сколько я весил в марте". Weights are in kilograms.
 
 - **Show** ("какой у меня вес", "как менялся вес") → `weights`. It prints the weigh-ins of the last 30 days, oldest first, each with its `id`, `weight` and `recorded_at`; `--from` / `--to` name another period, `--all` gives the whole history, newest first. The current weight is the weigh-in with the latest `recorded_at`.
-- **Record** ("вешу 79.4") → `add-weight --weight 79.4 --date YYYY-MM-DD`. `--date` is required and is the user's **local calendar day**: today in the user's time zone, unless the user names another day ("за вчера", "в понедельник было 80"). Do not use the UTC date: early in the morning east of UTC it is still yesterday there, and the weigh-in would land on the wrong day. If you do not know the user's current date, ask. The weigh-in is stored on that day without a time of day, the same way the website stores it. The `recorded_at` of the answer is the current time, not the stored one: the day of the entry is the one you passed, so do not read it from the answer; `weights` shows the stored day.
+- **Record** ("вешу 79.4") → `add-weight --weight 79.4 --date YYYY-MM-DD`. `--date` is required and is the user's **local calendar day**: today in the user's time zone, unless the user names another day ("за вчера", "в понедельник было 80"). Do not use the UTC date: early in the morning east of UTC it is still yesterday there, and the weigh-in would land on the wrong day. If you do not know the user's current date, ask. The weigh-in is stored on that day without a time of day, the same way the website stores it. The answer is the stored weigh-in, the same as in `weights`: the first 10 characters of its `recorded_at` are the day you passed.
 - **One weigh-in per day is the norm, but the server accepts several.** Before adding one for a day that may already have a weigh-in (the user names a past day, corrects themselves, or you already recorded a weight in this conversation), run `weights --from DAY --to DAY` with that day. Pass the day explicitly: the default period of `weights` ends at the UTC date and can miss the user's local today. If the day already has a weigh-in, ask whether to correct it (`edit-weight`) instead of adding a second one; add the second one only when the user wants both.
 - **Correct** ("исправь вчерашний вес на 79.8", "это было не сегодня, а вчера") → `edit-weight ID --weight KG --date YYYY-MM-DD`. The server replaces both values, so both options are always required: take the one the user did not change from `weights` (the date is the first 10 characters of `recorded_at`, the day that was passed when the weigh-in was recorded). Find the `id` in `weights`; when several weigh-ins could be the one the user means, ask rather than guess.
 - **Delete** only on the user's explicit request ("удали взвешивание", "убери вчерашний вес") → `delete-weight ID`. Never delete a weigh-in to "replace" it: correct it with `edit-weight`.
@@ -326,6 +326,7 @@ Use `profile` and `metrics` for questions about the user's data and body numbers
   - `bmr`: basal metabolic rate, kcal per day at rest; `tdee`: total daily energy expenditure, kcal per day with the `activity_level` of the profile (`sedentary`, `lightly_active`, `moderate`, `very_active`, `extra_active`);
   - `health_status`: `below_healthy_weight`, `healthy_weight`, `above_healthy_weight`, `significantly_above_healthy_weight`, or `incomplete_data`.
 - A key that is absent was not calculated. `incomplete_data` means the BMI could not be calculated: it needs the height and at least one weigh-in. `bmr` and `tdee` also need the age and the gender. Run `profile` to see which of them is `null` and tell the user what to fill in: the weight with `add-weight`, everything else on the website.
+- When the profile has no activity level (`activity_level` is `null` in `profile`), `tdee` is calculated for `sedentary` and `activity_level` shows `sedentary`: say that this is an assumption, not the user's choice, and that the activity level is set on the website.
 - Translate the codes into the user's language; give the numbers as they are, without medical advice the user did not ask for.
 - The name and the email are personal data: show them only when the user asks for them.
 - **The skill cannot change the profile.** When the user asks to change the name, age, height, gender, activity level or language, say that this is done on the website, on the Profile page, and do not try another way. The weight in the profile is the latest weigh-in: change it with `add-weight` or `edit-weight`.

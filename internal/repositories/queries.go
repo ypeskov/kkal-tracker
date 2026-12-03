@@ -267,24 +267,29 @@ func getQueries() map[string]string {
 		LIMIT 1
 	`,
 
+		// The two writes answer with the row as it is stored (RETURNING), so that a write answer equals the next read
 		buildKey(QueryCreateWeightHistory, DialectSQLite): `
 		INSERT INTO weight_history (user_id, weight, recorded_at)
 		VALUES (?, ?, ?)
+		RETURNING id, user_id, weight, recorded_at, created_at
 	`,
 		buildKey(QueryCreateWeightHistory, DialectPostgres): `
 		INSERT INTO weight_history (user_id, weight, recorded_at)
 		VALUES ($1, $2, $3)
+		RETURNING id, user_id, weight, recorded_at, created_at
 	`,
 
 		buildKey(QueryUpdateWeightHistory, DialectSQLite): `
 		UPDATE weight_history
 		SET weight = ?, recorded_at = ?
 		WHERE id = ? AND user_id = ?
+		RETURNING id, user_id, weight, recorded_at, created_at
 	`,
 		buildKey(QueryUpdateWeightHistory, DialectPostgres): `
 		UPDATE weight_history
 		SET weight = $1, recorded_at = $2
 		WHERE id = $3 AND user_id = $4
+		RETURNING id, user_id, weight, recorded_at, created_at
 	`,
 
 		buildKey(QueryDeleteWeightHistory, DialectSQLite): `

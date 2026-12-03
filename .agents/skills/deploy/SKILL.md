@@ -33,6 +33,7 @@ Pick the next version from `version.txt` (`vX.Y.Z`): patch for fixes, minor for 
 2. Pushes `develop`
 3. Merges `develop` into `master` locally (not pushed)
 4. Builds the image from the `master` checkout (`build-and-push.sh X.Y.Z --push`: removes `web/dist`, `--no-cache`,
+   passes the id of the last commit that changed the skill template as `--build-arg SKILL_COMMIT`,
    tags `X.Y.Z` and `latest`) and pushes it to Docker Hub. If this fails, local `master` is reset to `origin/master`:
    nothing has left the machine and the same tag can be retried
 5. Writes `version.txt` and `kubernetes/base/deployment.yaml` (`image: ypeskov/kcal-tracker:X.Y.Z`), commits

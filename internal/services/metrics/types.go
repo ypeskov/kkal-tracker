@@ -8,7 +8,20 @@ type HealthMetrics struct {
 	TDEE          *float64 `json:"tdee,omitempty"`           // Total Daily Energy Expenditure (optional)
 	ActivityLevel string   `json:"activity_level,omitempty"` // Activity level used for TDEE calculation
 	HealthStatus  string   `json:"health_status,omitempty"`  // Overall health status message
+	// ActivityLevelSource tells where the level of the TDEE came from; empty without a TDEE. It is not part of
+	// the JSON of the routes: the MCP tool get_metrics shows it.
+	ActivityLevelSource ActivityLevelSource `json:"-"`
 }
+
+// ActivityLevelSource tells a chosen activity level from an assumed one
+type ActivityLevelSource string
+
+const (
+	// ActivitySourceProfile: the level stored in the profile was used
+	ActivitySourceProfile ActivityLevelSource = "profile"
+	// ActivitySourceDefault: sedentary was assumed (no level in the profile, or one that has no multiplier)
+	ActivitySourceDefault ActivityLevelSource = "default"
+)
 
 // ActivityLevel represents different activity levels for TDEE calculation
 type ActivityLevel string

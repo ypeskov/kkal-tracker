@@ -100,7 +100,9 @@
     development server (`ENVIRONMENT=development`) generates the `kkal-tracker-food-log-dev` variant at download, so the
     dev and prod skills can be installed side by side
   - The skill is versioned by the `SKILL_VERSION` constant (a date) in its client, shown by the client's `version`
-    command and bumped in every change of the template (`SKILL.md` or the client). Every download renders the skill
+    command and bumped in every change of the template (`SKILL.md` or the client). A released build adds the id
+    of the last commit that changed the template, so the version a user sees is `<date>+<commit>` (e.g.
+    `2026-12-03+8ef32b6`) in the downloaded client and over MCP, and two changes of one day can be told apart. Every download renders the skill
     from the running release, so a release ships the new skill; an installed copy stays as it was until the user
     downloads it again
   - **MCP delivery** (`/api/mcp`, next to the zip, which stays as it is): Claude connects to the tracker as an MCP
@@ -129,6 +131,13 @@
     - **`get_totals`** does on the server what the `totals` command of the skill client does on the client: the
       calories and the grams of fats, carbs, proteins and fibre of a meal and of the day, with the same exact
       arithmetic and the same answer (a test runs both on the same day)
+    - **Answers show what is stored**: the answer of a tool that writes (a meal, an entry, an ingredient, a
+      weigh-in, the goal) is the stored record, equal to what the matching read tool shows next. A tool answer
+      never contains the user's id; `get_metrics` says whether the activity level of the TDEE is the one of the
+      profile or an assumed `sedentary` (`activity_level_source`), and the skill tells the agent to name the
+      assumption; calculated numbers are rounded (kcal whole, kg to 2 decimals, the pace to 4), stored values are
+      shown as stored. The website and `/api/v1` keep their answers, except that the weight routes now answer a
+      `POST` / `PUT` with the stored entry too (they used to answer the current time and a zero `created_at`)
     - **Large data**: a tool result is capped at 100,000 bytes. A longer ingredient list comes in parts (the last
       line says so, `offset` continues); a longer list of entries, weigh-ins or report days is refused with the
       number of items and a request for a shorter period, never cut

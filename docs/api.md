@@ -22,8 +22,8 @@ All routes are under `/api`.
   ingredient with the same name, ignoring case, spacing, invisible characters and `ё`/`е`
 - `/api/weight/*` - weight history (GET, POST, PUT /:id, DELETE /:id). `PUT /:id` and `DELETE /:id` answer 404
   `{"message": "Weight entry not found"}` for an entry that does not exist or belongs to another user. `PUT /:id`
-  without `recorded_at` stores the entry at the current time and answers 200 with that time. Shapes and messages: the
-  same routes under `/api/v1/weight` below
+  without `recorded_at` stores the entry at the current time. `POST` and `PUT /:id` answer with the entry as it is
+  stored, the object `GET` returns for it. Shapes and messages: the same routes under `/api/v1/weight` below
 - `/api/profile` - user profile (GET, PUT)
 - `/api/profile/goal` - weight goal (GET progress, PUT set, DELETE clear)
 - `/api/metrics` - health metrics (GET)
@@ -130,13 +130,15 @@ All routes are under `/api`.
   - `POST /api/v1/weight` - `{weight, recorded_at?}`: `weight` required, 1–500; `recorded_at` is `YYYY-MM-DD`, without
     it the entry is stored at the current time, with a time of day, and belongs to the UTC day of that moment. The
     website and the skill client (`add-weight`, where `--date` is required) always send the user's local day, so
-    their entries are at the start of that day. Several entries on one day are allowed. Returns 201 with the entry;
-    **`recorded_at` (and `created_at`) of this answer is always the current time**, also when a day was sent: the
-    stored day is the one sent, read it with `GET`. 400: `Invalid request body` (malformed JSON), the validator's
+    their entries are at the start of that day. Several entries on one day are allowed. Returns 201 with the entry
+    as it is stored, `{id, user_id, weight, recorded_at, created_at}`, the same object `GET` returns for it:
+    `recorded_at` is the day that was sent (`2026-01-25T00:00:00Z`) or, without one, the stored current time;
+    `created_at` is the time of the insert in whole seconds. 400: `Invalid request body` (malformed JSON), the validator's
     text, `Invalid date format. Expected YYYY-MM-DD`
   - `PUT /api/v1/weight/:id` - `{weight, recorded_at?}`, the same validation. **Replaces both values**: without
-    `recorded_at` the entry moves to the current time. Returns 200 `{id, user_id, weight, recorded_at, created_at}`
-    with the `recorded_at` that was written (`created_at` of this answer is a zero time, `0001-01-01T00:00:00Z`).
+    `recorded_at` the entry moves to the current time. Returns 200 `{id, user_id, weight, recorded_at, created_at}`,
+    the entry as it is stored now and as `GET` returns it: the `recorded_at` that was written and the `created_at`
+    the entry got when it was created (an edit does not change it).
     400 as `POST`, and `Invalid weight entry ID` for a non-numeric ID; 404 `{"message": "Weight entry not found"}`
     for an entry that does not exist or belongs to another user
   - `DELETE /api/v1/weight/:id` - 204; 400 `Invalid weight entry ID`; 404 `Weight entry not found` as above
@@ -166,7 +168,10 @@ All routes are under `/api`.
     `severely_underweight`, `underweight`, `normal`, `overweight`, `obese_class_1`, `obese_class_2`, `obese_class_3`.
     `health_status`: `incomplete_data`, `below_healthy_weight`, `healthy_weight`, `above_healthy_weight`,
     `significantly_above_healthy_weight`. The BMI needs the height and a weigh-in; `bmr` and `tdee` (kcal per day)
-    also need the age and the gender. A value that cannot be calculated is omitted; without a BMI the answer is
+    also need the age and the gender. `tdee` is `bmr` times the multiplier of the profile's activity level and is
+    not rounded; **a profile without an activity level is calculated as `sedentary`, and `activity_level` then
+    shows `sedentary`** with nothing in this answer that tells the assumption from a choice (`activity_level` of
+    `GET /api/v1/profile` is `null` in that case; the MCP tool `get_metrics` marks it). A value that cannot be calculated is omitted; without a BMI the answer is
     `{"health_status": "incomplete_data"}`
   - `GET /api/v1/reports/data?from=YYYY-MM-DD&to=YYYY-MM-DD` - `{weight_history: [{date, weight}], calorie_history:
     [{date, calories}]}`: the average weight and the calorie total per day, `date` as `YYYY-MM-DD`, one row per day
@@ -267,23 +272,42 @@ All routes are under `/api`.
       `PUT /api/v1/food/:id`; `delete_entry {id}` - answers `Entry <id> deleted`
     - `add_ingredient {name, kcal_per_100g, fats?, carbs?, proteins?, fiber?}`, `edit_ingredient {id, ...}`,
       `delete_ingredient {id}` (`Ingredient <id> deleted`) - the `/api/v1/ingredients` routes
-    - `list_weights {from?, to?, all?}` - weigh-ins as the JSON list of `GET /api/v1/weight`, `[]` when empty.
+    - `list_weights {from?, to?, all?}` - weigh-ins as the JSON list of `GET /api/v1/weight` **without
+      `user_id`**: `[{id, weight, recorded_at, created_at}]`, `[]` when empty.
       Default: the 30 days before `to` (default today, UTC), oldest first; `all: true`: the whole history, newest
       first, not together with `from` / `to`
     - `add_weight {weight, date}` - both required, `date` is the user's local day; `edit_weight {id, weight, date}` -
-      all three required (the route replaces both values); `delete_weight {id}` (`Weight entry <id> deleted`)
+      all three required (the route replaces both values). Both answer the weigh-in as it is stored,
+      `{id, weight, recorded_at, created_at}`: the object `list_weights` shows for that id (the day that was
+      passed, the `created_at` of the entry). `delete_weight {id}` (`Weight entry <id> deleted`)
     - `get_goal {}` - the progress of `GET /api/v1/profile/goal`; without a goal the text `No weight goal is set`
       (not an error). `set_goal {target_weight, target_date?, no_target_date?, start_date?}` - exactly one of
       `target_date` and `no_target_date: true` is required, because the route replaces the deadline; answers the
-      progress. `clear_goal {}` - `Weight goal cleared`, also without a goal
-    - `get_profile {}`, `get_metrics {}` - the answers of `GET /api/v1/profile` and `/metrics`. No tool changes the
-      profile
+      progress, the same as the next `get_goal`. In both answers the calculated numbers are rounded:
+      `weight_to_go`, `weight_lost` and `trend.start_weight` to 2 decimals, `trend.kg_per_day` to 4,
+      `daily_deficit_needed` to a whole number; the stored weights (`target_weight`, `current_weight`,
+      `initial_weight_at_goal`) are not. `clear_goal {}` - `Weight goal cleared`, also without a goal
+    - `get_profile {}` - the answer of `GET /api/v1/profile`. No tool changes the profile
+    - `get_metrics {}` - the fields of `GET /api/v1/metrics` with `bmr` and `tdee` as whole numbers, and
+      `activity_level_source` next to `activity_level`: `"profile"` when the `tdee` uses the activity level of
+      the profile, `"default"` when the profile has none (or one without a multiplier) and `sedentary` was
+      assumed. Without a `tdee` both keys are absent. The tool description tells the model to name the assumption
     - `get_report {from?, to?}` - `GET /api/v1/reports/data` with both lists sorted by date; both dates or neither
-      (the last 30 days)
+      (the last 30 days). The weight of a day with several weigh-ins is their average rounded to 2 decimals; a day
+      with one weigh-in shows that stored weight
     - **Not available**, as on `/api/v1`: changing the profile, AI analysis, export, auth, API key management, the
       skill download, the UI preferences
   - **Results** are one text block: the JSON of the matching `/api/v1` answer (compact), the ingredient table or a
-    confirmation line. No tool declares an output schema, so nothing is sent a second time as structured content
+    confirmation line. No tool declares an output schema, so nothing is sent a second time as structured content.
+    A model repeats a tool answer as a fact, so the JSON differs from `/api/v1` in three ways, in the tools only
+    (`/api/v1` and the website keep their answers): **no `user_id`** in any answer (the weigh-ins of the route
+    have it); **`activity_level_source`** in `get_metrics`; **calculated numbers are rounded** (kcal to whole
+    numbers, calculated kg to 2 decimals, `kg_per_day` to 4), while stored values are never rounded, so they equal
+    what the read tools show. **The answer of a write tool is the stored record**: it equals what the next read
+    of that record returns (`add_meal` / `edit_entry` ↔ `list_entries`, `meal_datetime` as the same text;
+    `add_ingredient` / `edit_ingredient` ↔ the row of `list_ingredients`; `add_weight` / `edit_weight` ↔
+    `list_weights`; `set_goal` ↔ `get_goal`, apart from `estimated_completion`, which is counted from the clock
+    of each call)
   - **Errors**: a rule violation, a missing object or a name conflict is a tool error (`isError: true`) with a
     message the model can act on: the messages of the `/api/v1` routes (`items[2]: ...`, `Food entry not found`,
     `Ingredient not found`, `Weight entry not found`, `No weight data available`, `Target date must be in the
@@ -309,7 +333,9 @@ All routes are under `/api`.
     digest and size of the file, and readable as an ordinary resource (`resources/list`, `resources/read`,
     `text/markdown`) by a client without the extension. Its text is the MCP rendering of the skill template: the
     tool names instead of the client commands, no key, no base URL, no client script; it states the skill version
-    (`SKILL_VERSION`). The name and the URI are the same on every server; a development server serves it with the
+    (`SKILL_VERSION` of the client, a date, plus `+<commit>` of the skill template when the build knows it, e.g.
+    `2026-12-03+8ef32b6`; the same string is the `version` of the server in `initialize` and what the `version`
+    command of a downloaded client prints). The name and the URI are the same on every server; a development server serves it with the
     DEV banner and a description restricted to messages that name the dev or test tracker
   - 503 `{"message": "MCP server is unavailable"}` (after the key check) when the server could not be built at
     startup; the rest of the application is not affected

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -136,6 +137,9 @@ func (e *mcpEnv) connect(apiKey string) *mcpSession {
 	return session
 }
 
+// negativeZero finds a JSON number -0 (also -0.0), which is what a rounded small negative number prints as
+var negativeZero = regexp.MustCompile(`:-0(\.0+)?[,}\]]`)
+
 // call calls a tool and returns the text of its result and whether it is a tool error
 func (s *mcpSession) call(tool string, arguments map[string]any) (text string, isError bool) {
 	s.t.Helper()
@@ -156,6 +160,14 @@ func (s *mcpSession) call(tool string, arguments map[string]any) (text string, i
 	content, ok := result.Content[0].(*mcp.TextContent)
 	if !ok {
 		s.t.Fatalf("%s: result content is %T, want text", tool, result.Content[0])
+	}
+	// No tool answer of any test, a result or an error, names the user's id
+	if strings.Contains(content.Text, "user_id") {
+		s.t.Errorf("%s: the answer exposes user_id: %s", tool, content.Text)
+	}
+	// Nor a negative zero: a calculated number that rounds to zero is 0
+	if negativeZero.MatchString(content.Text) {
+		s.t.Errorf("%s: the answer has a negative zero: %s", tool, content.Text)
 	}
 	if len(content.Text) > mcpserver.DefaultMaxResultBytes {
 		s.t.Errorf("%s: result has %d bytes, above the cap of %d", tool, len(content.Text), mcpserver.DefaultMaxResultBytes)

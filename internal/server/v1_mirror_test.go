@@ -149,12 +149,12 @@ func TestV1WeightHistory(t *testing.T) {
 		t.Errorf("empty history = %s, want null", rec.Body.String())
 	}
 
-	// With a date: the answer has the ID; the stored day is read back with GET (the answer carries the current time)
+	// With a date: the answer is the stored entry, with its ID and on the day that was sent; GET shows the same
 	var created v1Weight
 	client.expect(http.StatusCreated, http.MethodPost, "/api/v1/weight",
 		map[string]any{"weight": 78.4, "recorded_at": "2026-01-25"}, &created)
-	if created.ID == 0 || created.Weight != 78.4 {
-		t.Fatalf("created entry = %+v, want an ID and 78.4", created)
+	if created.ID == 0 || created.Weight != 78.4 || created.RecordedAt.Format(time.RFC3339) != "2026-01-25T00:00:00Z" {
+		t.Fatalf("created entry = %+v, want an ID and 78.4 on 2026-01-25", created)
 	}
 	day := weights(t, client, "/api/v1/weight?from=2026-01-25&to=2026-01-25")
 	if len(day) != 1 || day[0].ID != created.ID || day[0].Weight != 78.4 || day[0].RecordedAt.Format("2006-01-02") != "2026-01-25" {

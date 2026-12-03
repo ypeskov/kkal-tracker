@@ -33,6 +33,12 @@ type Service struct {
 }
 
 func New(cfg *config.Config, apiKeyService apikeyservice.Servicer, logger *slog.Logger) *Service {
+	// A build may add the commit of the skill template to the version. A value that is not a commit id is not
+	// used: the skill is served with the date alone, in the zip and over MCP.
+	if _, ok := skillfiles.BuildCommit(); !ok {
+		logger.Warn("The build-time skill commit is not a commit id (7-40 hex characters); the skill version has no commit suffix",
+			"service", "skill", "value_length", len(skillfiles.TemplateCommit))
+	}
 	return &Service{
 		apiKeyService: apiKeyService,
 		development:   cfg.IsDevelopment(),

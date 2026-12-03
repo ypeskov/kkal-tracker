@@ -83,12 +83,8 @@ A history too long for one result is an error that names the number of weigh-ins
 		if err != nil {
 			return c.fail(failedToGetWeights, err)
 		}
-		if history == nil {
-			// An empty history is an empty list, not null
-			history = []*models.WeightHistory{}
-		}
 
-		result := c.json(history)
+		result := c.json(toWeighIns(history))
 		if resultSize(result) > c.h.maxResultBytes {
 			return c.tooLarge(len(history), "weigh-ins were", advice)
 		}
@@ -105,7 +101,7 @@ type addWeightArgs struct {
 var addWeightTool = define(`
 Record a weigh-in of the user. Both weight and date are required: the weigh-in is stored on that calendar day.
 The server accepts several weigh-ins on one day: before adding one for a day that may already have one, check with {tool:weights} (from and to set to that day) and correct the existing one with {tool:edit-weight} instead.
-Result: JSON of the weigh-in with its id. Its recorded_at is the current time, not the stored day: the day is the date you passed.
+Result: JSON of the stored weigh-in, the same as {tool:weights} shows it: id, weight, recorded_at (its first 10 characters are the date you passed), created_at.
 After a timeout check {tool:weights} for that day before recording it again.`,
 	func(c *call, in addWeightArgs) *mcp.CallToolResult {
 		day, err := parseDay("date", in.Date)
@@ -120,7 +116,7 @@ After a timeout check {tool:weights} for that day before recording it again.`,
 		if err != nil {
 			return c.fail(failedToCreateWeight, err)
 		}
-		return c.json(entry)
+		return c.json(toWeighIn(entry))
 	})
 
 // --- edit_weight
@@ -133,7 +129,7 @@ type editWeightArgs struct {
 
 var editWeightTool = define(`
 Correct a weigh-in. The call replaces BOTH the weight and the day, so id, weight and date are all required: take the value that does not change from {tool:weights}.
-Result: JSON of the weigh-in as it is now.`,
+Result: JSON of the weigh-in as it is stored now, the same as {tool:weights} shows it: id, weight, recorded_at, created_at.`,
 	func(c *call, in editWeightArgs) *mcp.CallToolResult {
 		day, err := parseDay("date", in.Date)
 		if err != nil {
@@ -150,7 +146,7 @@ Result: JSON of the weigh-in as it is now.`,
 			}
 			return c.fail(failedToUpdateWeight, err, "weight_id", in.ID)
 		}
-		return c.json(entry)
+		return c.json(toWeighIn(entry))
 	})
 
 // --- delete_weight
@@ -178,12 +174,13 @@ type noArgs struct{}
 
 var getGoalTool = define(`
 Progress of the user's weight goal.
-Result: the text "`+noGoalSet+`" when there is no goal; otherwise JSON: target_weight, current_weight (the latest weigh-in), weight_to_go, weight_lost, progress_percent, initial_weight_at_goal, start_date, is_gaining, target_date (absent without a deadline), days_remaining and daily_deficit_needed (kcal per day; null without a deadline), estimated_completion (without a deadline: the estimate at 0.5 kg per week), trend.kg_per_day when known. Weights are in kilograms.`,
+Result: the text "`+noGoalSet+`" when there is no goal; otherwise JSON: target_weight, current_weight (the latest weigh-in), weight_to_go, weight_lost, progress_percent, initial_weight_at_goal, start_date, is_gaining, target_date (absent without a deadline), days_remaining and daily_deficit_needed (kcal per day; null without a deadline), estimated_completion (without a deadline: the estimate at 0.5 kg per week), trend.kg_per_day when known. Weights are in kilograms. Calculated numbers are rounded (kg to 2 decimals, kg_per_day to 4, kcal to whole numbers); stored weights are shown as stored.`,
 	func(c *call, _ noArgs) *mcp.CallToolResult {
 		return c.goalProgress()
 	})
 
-// goalProgress answers the current goal like GET /api/v1/profile/goal; no goal is a normal answer, not an error
+// goalProgress answers the current goal like GET /api/v1/profile/goal, with the calculated numbers rounded; no goal
+// is a normal answer, not an error
 func (c *call) goalProgress() *mcp.CallToolResult {
 	progress, err := c.h.services.Profile.GetWeightGoalProgress(c.userID)
 	if err != nil {
@@ -195,7 +192,7 @@ func (c *call) goalProgress() *mcp.CallToolResult {
 		}
 		return c.fail(failedToGetGoal, err)
 	}
-	return c.json(progress)
+	return c.json(toGoalProgress(progress))
 }
 
 // --- set_goal
@@ -281,13 +278,14 @@ Result: JSON: first_name, last_name, email, age, height (cm), weight (kg), gende
 
 var getMetricsTool = define(`
 The user's health metrics, calculated from the profile and the latest weigh-in.
-Result: JSON: bmi and bmi_category; bmr (kcal per day at rest); tdee (kcal per day with the activity_level of the profile); activity_level; health_status. A key that is absent could not be calculated: health_status "incomplete_data" means the height or a weigh-in is missing, bmr and tdee also need the age and the gender ({tool:profile} shows which).`,
+Result: JSON: bmi and bmi_category; bmr (kcal per day at rest); tdee (kcal per day at the activity_level shown); activity_level and activity_level_source; health_status. A key that is absent could not be calculated: health_status "incomplete_data" means the height or a weigh-in is missing, bmr and tdee also need the age and the gender ({tool:profile} shows which).
+activity_level_source tells where the level of the tdee came from: "profile" is the level the user chose; "default" means that the profile has no activity level and sedentary was ASSUMED. With "default" say that the tdee assumes a sedentary lifestyle and that the user can set the activity level on the website; never present the assumed level as the user's choice.`,
 	func(c *call, _ noArgs) *mcp.CallToolResult {
 		metrics, err := c.h.services.Metrics.GetHealthMetrics(c.userID)
 		if err != nil {
 			return c.fail(failedToGetMetrics, err)
 		}
-		return c.json(metrics)
+		return c.json(toHealthMetrics(metrics))
 	})
 
 // --- get_report
@@ -299,7 +297,7 @@ type getReportArgs struct {
 
 var getReportTool = define(`
 Weight and calories per day over a period, for questions like "how did my weight change this month".
-Result: JSON with weight_history ([{date, weight}]: the average of the day's weigh-ins, kg) and calorie_history ([{date, calories}]: the total of the day), both sorted by date; a day without data has no row. Averages and changes are yours to calculate, over the days that have a row.
+Result: JSON with weight_history ([{date, weight}]: the average of the day's weigh-ins, kg, rounded to 2 decimals) and calorie_history ([{date, calories}]: the total of the day), both sorted by date; a day without data has no row. Averages and changes are yours to calculate, over the days that have a row.
 The report has calories only: for the nutrients of one day use {tool:totals}, for single weigh-ins {tool:weights}. A period too long for one result is an error that names the number of days: ask for a shorter range.`,
 	func(c *call, in getReportArgs) *mcp.CallToolResult {
 		from, fromSet, err := optionalDay("from", in.From)
@@ -319,9 +317,10 @@ The report has calories only: for the nutrients of one day use {tool:totals}, fo
 		if err != nil {
 			return c.fail(failedToGetReport, err)
 		}
-		// The service lists the days in no particular order; the lists are never null
+		// The service lists the days in no particular order; the lists are never null. An average of several
+		// weigh-ins is rounded.
 		sorted := reportsservice.ReportDataResponse{
-			WeightHistory: slices.SortedFunc(slices.Values(report.WeightHistory), func(a, b reportsservice.WeightDataPoint) int {
+			WeightHistory: slices.SortedFunc(slices.Values(toReportWeights(report.WeightHistory)), func(a, b reportsservice.WeightDataPoint) int {
 				return cmp.Compare(a.Date, b.Date)
 			}),
 			CalorieHistory: slices.SortedFunc(slices.Values(report.CalorieHistory), func(a, b reportsservice.CalorieDataPoint) int {

@@ -3,9 +3,15 @@ WEB_DIR=web
 
 .PHONY: build run clean dev install-deps build-frontend watch migrate-up migrate-down migrate-status migrate-create seed
 
+# The short id of the last commit that changed the skill template: the suffix of the skill version
+# (internal/skill.TemplateCommit). Empty outside a git checkout: the version is then the date alone.
+# It is the last COMMITTED change: a build with uncommitted template edits still carries the id of the previous commit.
+SKILL_COMMIT := $(shell git log -1 --format=%h -- skills/kkal-tracker-food-log/ 2>/dev/null)
+GO_LDFLAGS := -X ypeskov/kkal-tracker/internal/skill.TemplateCommit=$(SKILL_COMMIT)
+
 build: build-frontend
 	@echo "Building..."
-	@go build -o main cmd/web/main.go
+	@go build -ldflags "$(GO_LDFLAGS)" -o main cmd/web/main.go
 
 run: build
 	@echo "Running..."

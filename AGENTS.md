@@ -57,7 +57,10 @@ migrated SQLite database with a fake SMTP server (register → activation → lo
   edit an installed copy (e.g. `~/.claude/skills/…`): the next download replaces it, which is how the macros step was
   lost once. The repository holds the template only; the base URL, the dev naming and the API key are filled in by
   the download. Every change to the template bumps `SKILL_VERSION` in `scripts/kkal_client.py` (the date of the
-  change), so an outdated installed copy can be told apart.
+  change), so an outdated installed copy can be told apart. In the repository it is always a plain date; a build
+  adds the short id of the last commit that changed the template (`<date>+<commit>`, e.g. `2026-12-03+8ef32b6`,
+  from `make build` and `build-and-push.sh`), which tells two changes of one day apart. Never write the suffix
+  into the file.
   `SKILL.md` is **one template with two renderings**: the zip (script commands) and the MCP server (tool names),
   see "Agent skill template" in [`docs/architecture.md`](docs/architecture.md). A change of the template changes
   both, bumps `SKILL_VERSION` (the version of both) and regenerates the two MCP golden files

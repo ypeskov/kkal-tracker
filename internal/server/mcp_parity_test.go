@@ -266,14 +266,15 @@ func TestMCPAndTheSkillClientShareTheData(t *testing.T) {
 		}
 	}
 
-	// Weigh-ins and the report: the same lists
+	// Weigh-ins and the report: the same lists. The client prints the /api/v1 entries, which have the user_id
+	// that a tool answer leaves out.
 	session.ok("add_weight", map[string]any{"weight": 79.4, "date": "2026-03-07"}, nil)
 	script.ok("add-weight", "--weight", "80.1", "--date", "2026-03-05")
-	if got, want := session.ok("list_weights", map[string]any{"all": true}, nil), script.ok("weights", "--all"); compactJSON(t, got) != compactJSON(t, want) {
+	if got, want := session.ok("list_weights", map[string]any{"all": true}, nil), script.ok("weights", "--all"); compactJSON(t, got) != weighInsAsTool(t, want) {
 		t.Errorf("list_weights all = %s\nthe skill client printed %s", got, compactJSON(t, want))
 	}
 	if got, want := session.ok("list_weights", map[string]any{"from": "2026-03-01", "to": "2026-03-31"}, nil),
-		script.ok("weights", "--from", "2026-03-01", "--to", "2026-03-31"); compactJSON(t, got) != compactJSON(t, want) {
+		script.ok("weights", "--from", "2026-03-01", "--to", "2026-03-31"); compactJSON(t, got) != weighInsAsTool(t, want) {
 		t.Errorf("list_weights of March = %s\nthe skill client printed %s", got, compactJSON(t, want))
 	}
 	if got, want := session.ok("get_report", map[string]any{"from": "2026-03-01", "to": "2026-03-31"}, nil),

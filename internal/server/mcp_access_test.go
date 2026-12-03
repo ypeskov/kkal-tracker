@@ -686,6 +686,10 @@ func TestMCPKeysAndInternalErrorsDoNotLeak(t *testing.T) {
 	env, client, user, _ := newMCPUsers(t, logger, nil)
 	userID := userIDByEmail(t, client, "mcp-a@example.com")
 
+	// weighIn is a weigh-in of the user, for the edit that must fail below
+	var weighIn struct {
+		ID int `json:"id"`
+	}
 	// Both header forms, through the SDK client and raw, with a full round of requests
 	for _, headers := range []map[string]string{{"X-API-Key": user.apiKey}, {"Authorization": "Bearer " + user.apiKey}} {
 		session, err := env.connectWith(headers, true)
@@ -699,7 +703,7 @@ func TestMCPKeysAndInternalErrorsDoNotLeak(t *testing.T) {
 			}), err)
 		}
 		session.ok("list_ingredients", nil, nil)
-		session.ok("add_weight", map[string]any{"weight": 80, "date": "2026-03-01"}, nil)
+		session.ok("add_weight", map[string]any{"weight": 80, "date": "2026-03-01"}, &weighIn)
 		session.fails("add_weight", map[string]any{"weight": 9000, "date": "2026-03-01"}, "weight")
 		if _, err := session.ReadResource(context.Background(), &mcp.ReadResourceParams{URI: mcpSkillURI}); err != nil {
 			t.Fatal(err)
@@ -726,9 +730,14 @@ func TestMCPKeysAndInternalErrorsDoNotLeak(t *testing.T) {
 	for tool, arguments := range map[string]map[string]any{
 		"list_weights": {"all": true},
 		"add_weight":   {"weight": 80, "date": "2026-03-02"},
-		"get_metrics":  nil,
+		// A failing edit of an existing weigh-in is a failure, not "Weight entry not found"
+		"edit_weight": {"id": weighIn.ID, "weight": 81, "date": "2026-03-02"},
+		"get_metrics": nil,
 	} {
 		text := session.fails(tool, arguments)
+		if tool == "edit_weight" && text != "Failed to update weight entry" {
+			t.Errorf("edit_weight with a failing database = %q, want the generic failure of the route", text)
+		}
 		for _, internal := range []string{"weight_history", "no such table", "SQL", "sql", "sqlite"} {
 			if strings.Contains(text, internal) {
 				t.Errorf("%s: the error %q exposes %q", tool, text, internal)

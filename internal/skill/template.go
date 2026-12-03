@@ -33,19 +33,20 @@ const (
 	maxDescriptionLength = 1024
 )
 
-// skillVersion finds the version of the skill in the client: SKILL_VERSION is the single version of both renderings
+// skillVersion finds the version of the skill in the client source: SKILL_VERSION, a plain date, is the single
+// version of both renderings. A build that knows the commit of the template adds it (EffectiveVersion).
 var skillVersion = regexp.MustCompile(`(?m)^SKILL_VERSION = "(\d{4}-\d{2}-\d{2})"$`)
 
 // MCPSkill is SKILL.md rendered for the MCP server: one file, no client and no key
 type MCPSkill struct {
 	Name        string
 	Description string
-	// Version is SKILL_VERSION of the embedded client
+	// Version is SKILL_VERSION of the embedded client, with the commit of the template when the build knows it
 	Version string
 	Content []byte
 }
 
-// Version returns SKILL_VERSION of the client, the version of the whole skill
+// Version returns SKILL_VERSION of the client source: the date of the last change of the skill
 func Version(client string) (string, error) {
 	matches := skillVersion.FindAllStringSubmatch(client, -1)
 	if len(matches) != 1 {
@@ -58,10 +59,11 @@ func Version(client string) (string, error) {
 // URL, no key and no client. A development server marks the skill with the DEV banner and a description that
 // restricts it to messages naming the dev or test tracker; the name and the URI stay the same on every server.
 func RenderMCP(src Source, ops []Operation, development bool) (*MCPSkill, error) {
-	version, err := Version(src.Client)
+	date, err := Version(src.Client)
 	if err != nil {
 		return nil, err
 	}
+	version := EffectiveVersion(date)
 
 	text, err := executeTemplate(src.Skill, ops, true, version)
 	if err != nil {
