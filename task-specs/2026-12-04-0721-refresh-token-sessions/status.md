@@ -1,8 +1,8 @@
 # Task Status: Refresh-token sessions
 
 ## Current Phase
-**Phase**: `devops`
-**Assigned to**: `devops-engineer`
+**Phase**: `done`
+**Assigned to**: —
 **Updated**: 2026-12-04
 
 The user approved the specs on 2026-12-04 with all seven recommendations of "Open Questions → For the user".
@@ -32,6 +32,7 @@ The user approved the specs on 2026-12-04 with all seven recommendations of "Ope
 | 2026-12-04 | qa-review | backend-code-reviewer | Backend review 5 (QA I1, I2, S1-S3, test-only): passed, no report. Only test files and one docs/architecture.md sentence changed since review 4 (checked by file times, no production code); each new test fails on the regression it names; no sleeps, 3 repeated runs green (-race on middleware, services/auth, handlers/auth). Production code unchanged, so the security review is not repeated |
 | 2026-12-04 | ba-acceptance | qa-engineer | QA review 2: passed, report deleted. I1 (expired access token 401: middleware + server tests), I2 (CORS with Origin: APP_URL allowed without credentials, foreign origin refused, POST and preflight), S1-S3 covered; lookupSession and sessionUser now 100 %. vet, full test, -race (auth service/handler, middleware, repositories, database, server session/smoke tests) green; frontend unchanged since QA review 1 (tsc, lint, build passed then). Frontend criteria rest on manual evidence: for the BA to confirm |
 | 2026-12-04 | devops | business-analyst | BA acceptance: every criterion met except the release criterion (DevOps, step 8). Backend checked against code and tests, frontend by reading client.ts / App.tsx / useReportPreferences.ts / auth.ts plus the manual Chromium checks; the superseded "previous token after 10 s → 401" criterion struck through. Four accepted deviations and the follow-ups (Vitest for client.ts, HSTS includeSubDomains, max-w-md in UnsavedChangesDialog.tsx) recorded in requirements.md. Docs: README.md no longer describes the 24 h sessionStorage token; docs/infrastructure.md → "Migrations" and the Sessions section of docs/architecture.md state that both migrations (20261204072349, 20261204094436) must be applied in production before the release serves traffic |
+| 2026-12-04 | done | devops-engineer | Production DB backed up with `sqlite3 .backup` to `<K8S_REPO_SERVER>/data/app.db.bak_20261204_113655` (integrity ok, version 20261124193203, 4 users). On a consistent snapshot copy: `cmd/migrate` up → down → down → up, every step exit 0, `foreign_key_check` empty, integrity ok, both tables dropped on down and recreated on up. Live DB: `cmd/migrate up` (linux/arm64, built from 6cad407) applied 20261204072349_add_user_sessions.sql and 20261204094436_add_user_session_retired_tokens.sql before the rollout, exit 0; status shows both, both tables exist, `foreign_key_check` empty, integrity ok, journal mode delete. Released v5.21.0 with `deploy.sh` (exit 0): pod Running on `ypeskov/kcal-tracker:5.21.0`, 0 restarts, no errors in the log; site 200; `POST /api/auth/refresh` without a cookie 401 `{"message":"Invalid session"}` without `WWW-Authenticate`; `POST /api/auth/logout` without a cookie 204; `/.well-known/oauth-authorization-server` 404; `/api/mcp` 401 without `WWW-Authenticate`. Left to the user: login on production (session cookie with `Secure`, HttpOnly, path) and the session surviving a browser restart |
 
 ## Review Iterations
 - Backend review 1 (2026-12-04): changes requested, agent-reviews/backend-review.md
