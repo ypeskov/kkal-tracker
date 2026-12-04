@@ -29,6 +29,25 @@ const (
 // userTables are the tables with a user_id foreign key to users (ON DELETE CASCADE)
 var userTables = []string{
 	"calorie_entries", "weight_history", "activation_tokens", "api_keys", "user_preferences", "user_ingredients",
+	"user_sessions",
+}
+
+// existingUserTables returns the userTables present in the schema: tests of older migrations run on a database
+// that has not got the later ones yet
+func existingUserTables(t *testing.T, db *sql.DB) []string {
+	t.Helper()
+	var tables []string
+	for _, table := range userTables {
+		if tableExists(t, db, table) {
+			tables = append(tables, table)
+		}
+	}
+	return tables
+}
+
+func tableExists(t *testing.T, db *sql.DB, table string) bool {
+	t.Helper()
+	return count(t, db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?", table) == 1
 }
 
 var migrationsDir = filepath.Join("..", "..", MigrationsDir)
@@ -126,6 +145,10 @@ func insertUserRows(t *testing.T, db *sql.DB, userID, globalIngredientID int64, 
 	mustExec(t, db, `INSERT INTO user_preferences (user_id, pref_key, value) VALUES (?, 'reports', '{}')`, userID)
 	mustExec(t, db, `INSERT INTO user_ingredients (user_id, name, kcal_per_100g, global_ingredient_id) VALUES (?, ?, 100, ?)`,
 		userID, "Apple "+tag, globalIngredientID)
+	if tableExists(t, db, "user_sessions") {
+		mustExec(t, db, `INSERT INTO user_sessions (user_id, token_hash, created_at, last_used_at) VALUES (?, ?, 1, 1)`,
+			userID, "session-"+tag)
+	}
 }
 
 // dump returns the rows of the query as strings ("value|value|..."), for comparing table contents
@@ -169,7 +192,7 @@ func dump(t *testing.T, db *sql.DB, query string, args ...any) []string {
 func dumpAll(t *testing.T, db *sql.DB) map[string][]string {
 	t.Helper()
 
-	tables := append([]string{"users", "global_ingredients", "global_ingredient_names"}, userTables...)
+	tables := append([]string{"users", "global_ingredients", "global_ingredient_names"}, existingUserTables(t, db)...)
 	result := map[string][]string{}
 	for _, table := range tables {
 		query := "SELECT * FROM " + table + " ORDER BY rowid"
@@ -304,6 +327,10 @@ func TestForeignKeysAreEnforced(t *testing.T) {
 			VALUES (?, 'agent', 'hash', 'kk_')`, []any{missingID}},
 		{"user_preferences.user_id", `INSERT INTO user_preferences (user_id, pref_key, value)
 			VALUES (?, 'reports', '{}')`, []any{missingID}},
+		{"user_sessions.user_id", `INSERT INTO user_sessions (user_id, token_hash, created_at, last_used_at)
+			VALUES (?, 'hash', 1, 1)`, []any{missingID}},
+		{"user_session_retired_tokens.session_id", `INSERT INTO user_session_retired_tokens (token_hash, session_id,
+			retired_at) VALUES ('retired', ?, 1)`, []any{missingID}},
 		{"user_ingredients.user_id", `INSERT INTO user_ingredients (user_id, name, kcal_per_100g, global_ingredient_id)
 			VALUES (?, 'Apple', 100, ?)`, []any{missingID, globalID}},
 		{"user_ingredients.global_ingredient_id", `INSERT INTO user_ingredients (user_id, name, kcal_per_100g,
@@ -454,7 +481,7 @@ func TestCleanupMigrationRemovesOrphans(t *testing.T) {
 		t.Fatalf("failed to run the cleanup migration: %v", err)
 	}
 
-	for _, table := range userTables {
+	for _, table := range existingUserTables(t, db) {
 		if n := count(t, db, "SELECT COUNT(*) FROM "+table+" WHERE user_id = ?", missingID); n != 0 {
 			t.Errorf("%s: %d orphaned rows remain", table, n)
 		}
@@ -676,5 +703,124 @@ func TestFiberMigrationAddsAndRemovesTheColumns(t *testing.T) {
 	}
 	if !hasFiber("calorie_entries") {
 		t.Error("calorie_entries has no fiber column after the second up")
+	}
+}
+
+// The session migration only adds a table: the data of the previous release is untouched in both directions,
+// and the rollback leaves the schema that release runs on
+func TestSessionMigrationAddsAndRemovesTheTable(t *testing.T) {
+	const fiberVersion = 20261124193203
+	const sessionsVersion = 20261204072349
+
+	migrator, _ := newMigrator(t)
+	if err := migrator.UpTo(fiberVersion); err != nil {
+		t.Fatalf("failed to migrate to the version before the session migration: %v", err)
+	}
+	db := migrator.db
+
+	globalID := insertGlobalIngredient(t, db, "Apple")
+	userID := insertUser(t, db, "owner@example.com")
+	insertUserRows(t, db, userID, globalID, "before")
+	before := dumpAll(t, db)
+
+	if err := migrator.UpTo(sessionsVersion); err != nil {
+		t.Fatalf("up = %v, want no error (it includes the foreign key check)", err)
+	}
+	if !tableExists(t, db, "user_sessions") {
+		t.Fatal("user_sessions does not exist after the migration")
+	}
+	mustExec(t, db, `INSERT INTO user_sessions (user_id, token_hash, created_at, last_used_at) VALUES (?, 'h', 1, 1)`, userID)
+	if _, err := db.Exec(`INSERT INTO user_sessions (user_id, token_hash, created_at, last_used_at) VALUES (?, 'h', 2, 2)`,
+		userID); err == nil || !strings.Contains(err.Error(), "UNIQUE") {
+		t.Errorf("duplicate token hash: error = %v, want a unique constraint error", err)
+	}
+
+	if err := migrator.Down(); err != nil {
+		t.Fatalf("down = %v, want no error", err)
+	}
+	if version, err := goose.GetDBVersion(db); err != nil || version != fiberVersion {
+		t.Fatalf("version after down = %d (%v), want %d", version, err, fiberVersion)
+	}
+	if tableExists(t, db, "user_sessions") {
+		t.Error("user_sessions still exists after the rollback")
+	}
+	if after := dumpAll(t, db); !mapsEqual(after, before) || !mapsEqual(before, after) {
+		t.Errorf("the rollback changed other data:\n got %q\nwant %q", after, before)
+	}
+
+	if err := migrator.Up(); err != nil {
+		t.Fatalf("up after the rollback = %v", err)
+	}
+	if !tableExists(t, db, "user_sessions") {
+		t.Error("user_sessions does not exist after the second up")
+	}
+}
+
+// Retired refresh tokens hang off a session: deleting the user deletes the sessions and, through them, the tokens
+func TestDeletingUserCascadesToRetiredTokens(t *testing.T) {
+	db, _ := newAppDB(t)
+	userA := insertUser(t, db, "a@example.com")
+	userB := insertUser(t, db, "b@example.com")
+	for _, user := range []int64{userA, userB} {
+		sessionID := insertID(t, db, `INSERT INTO user_sessions (user_id, token_hash, created_at, last_used_at)
+			VALUES (?, ?, 1, 1)`, user, fmt.Sprintf("current-%d", user))
+		mustExec(t, db, `INSERT INTO user_session_retired_tokens (token_hash, session_id, retired_at) VALUES (?, ?, 1)`,
+			fmt.Sprintf("retired-%d", user), sessionID)
+	}
+
+	mustExec(t, db, "DELETE FROM users WHERE id = ?", userA)
+
+	if got := dump(t, db, "SELECT token_hash FROM user_session_retired_tokens ORDER BY token_hash"); !slices.Equal(got,
+		[]string{fmt.Sprintf("retired-%d", userB)}) {
+		t.Errorf("retired tokens after deleting user A = %q, want only user B's", got)
+	}
+	if violations := foreignKeyViolations(t, db); len(violations) != 0 {
+		t.Errorf("foreign_key_check = %q, want empty", violations)
+	}
+}
+
+// The retired-token migration only adds a table; its rollback leaves the sessions as they were
+func TestRetiredTokenMigrationAddsAndRemovesTheTable(t *testing.T) {
+	const sessionsVersion = 20261204072349
+	const retiredVersion = 20261204094436
+
+	migrator, _ := newMigrator(t)
+	if err := migrator.UpTo(sessionsVersion); err != nil {
+		t.Fatalf("failed to migrate to the session migration: %v", err)
+	}
+	db := migrator.db
+	userID := insertUser(t, db, "owner@example.com")
+	sessionID := insertID(t, db, `INSERT INTO user_sessions (user_id, token_hash, created_at, last_used_at)
+		VALUES (?, 'current', 1, 1)`, userID)
+	sessions := dump(t, db, "SELECT * FROM user_sessions")
+
+	if err := migrator.UpTo(retiredVersion); err != nil {
+		t.Fatalf("up = %v, want no error (it includes the foreign key check)", err)
+	}
+	mustExec(t, db, `INSERT INTO user_session_retired_tokens (token_hash, session_id, retired_at) VALUES ('old', ?, 1)`,
+		sessionID)
+	if _, err := db.Exec(`INSERT INTO user_session_retired_tokens (token_hash, session_id, retired_at) VALUES ('old', ?, 2)`,
+		sessionID); err == nil || !strings.Contains(err.Error(), "UNIQUE") {
+		t.Errorf("duplicate retired hash: error = %v, want a unique constraint error", err)
+	}
+
+	if err := migrator.Down(); err != nil {
+		t.Fatalf("down = %v, want no error", err)
+	}
+	if version, err := goose.GetDBVersion(db); err != nil || version != sessionsVersion {
+		t.Fatalf("version after down = %d (%v), want %d", version, err, sessionsVersion)
+	}
+	if tableExists(t, db, "user_session_retired_tokens") {
+		t.Error("user_session_retired_tokens still exists after the rollback")
+	}
+	if after := dump(t, db, "SELECT * FROM user_sessions"); !slices.Equal(after, sessions) {
+		t.Errorf("sessions after the rollback = %q, want %q", after, sessions)
+	}
+
+	if err := migrator.Up(); err != nil {
+		t.Fatalf("up after the rollback = %v", err)
+	}
+	if !tableExists(t, db, "user_session_retired_tokens") {
+		t.Error("user_session_retired_tokens does not exist after the second up")
 	}
 }

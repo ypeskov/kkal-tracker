@@ -1,20 +1,12 @@
 import { McpSetup } from '@/types/mcp';
+import { apiFetch } from './client';
 
 const isNonEmptyString = (value: unknown): value is string => typeof value === 'string' && value !== '';
 
 class McpService {
-  private getHeaders() {
-    const token = sessionStorage.getItem('token');
-    return {
-      ...(token && { Authorization: `Bearer ${token}` }),
-    };
-  }
-
   // Read-only: the MCP URL and the proposed connection names. The error never carries the server's response text
   getSetup = async (): Promise<McpSetup> => {
-    const response = await fetch('/api/mcp-setup', {
-      headers: this.getHeaders(),
-    });
+    const response = await apiFetch('/api/mcp-setup');
 
     if (!response.ok) {
       throw new Error('Failed to load the MCP setup');

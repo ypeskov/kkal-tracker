@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/mail"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -135,7 +136,16 @@ type smokeClient struct {
 	apiKey  string
 	// db is the server's database, for checks and changes the API does not offer
 	db *sql.DB
+	// jar keeps cookies like a browser on smokeOrigin (Secure, Path); nil sends and keeps no cookies
+	jar http.CookieJar
+	// spreadIPs sends every request from a new client address, so that a long run of /api/auth requests stays
+	// under the per-IP rate limit of that group
+	spreadIPs bool
+	requests  int
 }
+
+// smokeOrigin is the origin the cookie jar treats the server as: https, so that Secure cookies are kept and sent
+const smokeOrigin = "https://kkal.example"
 
 // rawBody is a request body sent verbatim, e.g. malformed JSON
 type rawBody string
@@ -155,7 +165,12 @@ func (c *smokeClient) do(method, path string, body any) *httptest.ResponseRecord
 	}
 
 	req := httptest.NewRequest(method, path, payload)
-	req.RemoteAddr = "203.0.113.7:1234"
+	req.RemoteAddr = c.remoteAddr()
+	if c.jar != nil {
+		for _, cookie := range c.jar.Cookies(smokeURL(c.t, path)) {
+			req.AddCookie(cookie)
+		}
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -168,7 +183,29 @@ func (c *smokeClient) do(method, path string, body any) *httptest.ResponseRecord
 
 	rec := httptest.NewRecorder()
 	c.handler.ServeHTTP(rec, req)
+	if c.jar != nil {
+		c.jar.SetCookies(smokeURL(c.t, path), rec.Result().Cookies())
+	}
 	return rec
+}
+
+// remoteAddr is the client address of the next request
+func (c *smokeClient) remoteAddr() string {
+	if !c.spreadIPs {
+		return "203.0.113.7:1234"
+	}
+	c.requests++
+	return fmt.Sprintf("198.51.%d.%d:1234", c.requests/250, c.requests%250+1)
+}
+
+// smokeURL is the path on smokeOrigin
+func smokeURL(t *testing.T, path string) *url.URL {
+	t.Helper()
+	u, err := url.Parse(smokeOrigin + path)
+	if err != nil {
+		t.Fatalf("invalid path %q: %v", path, err)
+	}
+	return u
 }
 
 // expect sends a request, checks the status code and decodes the JSON response into out (if not nil)

@@ -120,7 +120,7 @@ The application reads its settings from the environment. A `.env` file in the wo
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `ENVIRONMENT` | `production` | `development` or `production`. Unset means production: JSON logs and a strict `JWT_SECRET` check |
+| `ENVIRONMENT` | `production` | `development` or `production`. Unset means production: JSON logs, a strict `JWT_SECRET` check and a `Secure` session cookie (`development` drops `Secure`, so the dev server also works over plain HTTP) |
 | `JWT_SECRET` | none | Signs the JWT tokens. Outside `development` it must be at least 32 characters and not a known placeholder, e.g. `openssl rand -hex 32` |
 | `PORT` | `8080` | HTTP port |
 | `DATABASE_PATH` | `./data/kkal_tracker.db` | SQLite database file (`.env.sample` sets `./data/app.db`) |
@@ -176,12 +176,14 @@ All endpoints are under `/api`. Unknown `/api` paths answer with 404, they never
 
 ### Application API (JWT)
 
-`POST /api/auth/login` returns a token valid for 24 hours. Protected endpoints take it in the `Authorization: Bearer <token>` header.
+`POST /api/auth/login` returns an access token valid for 15 minutes and sets the refresh cookie `kkal_refresh` (`HttpOnly`, `Path=/api/auth`). Protected endpoints take the access token in the `Authorization: Bearer <token>` header; `POST /api/auth/refresh` exchanges the cookie for a new one. Details: "Sessions" in [`docs/architecture.md`](docs/architecture.md) and [`docs/api.md`](docs/api.md).
 
 | Endpoint | Description |
 |----------|-------------|
 | `GET /api/languages` | Supported languages (public) |
-| `POST /api/auth/login` | Log in |
+| `POST /api/auth/login` | Log in: access token and refresh cookie |
+| `POST /api/auth/refresh` | New access token for the refresh cookie (the cookie is rotated) |
+| `POST /api/auth/logout` | End the session of the refresh cookie and clear it |
 | `POST /api/auth/register` | Register; sends an activation email |
 | `GET /api/auth/activate/:token` | Activate an account |
 | `GET /api/auth/me` | Current user |
@@ -197,7 +199,7 @@ All endpoints are under `/api`. Unknown `/api` paths answer with 404, they never
 | `GET, POST /api/api-keys`, `POST /api/api-keys/:id/revoke`, `DELETE /api/api-keys/:id` | API key management |
 | `POST /api/skills/food-log/download` | Agent skill (food logging, weight, goal, metrics, reports) as a zip with a new API key (5, then 1/min per user) |
 
-Rate limits per IP: `/api/auth/*` 5 requests per second; registration 3 attempts, then one per 20 minutes; `/api/ai/*` 2 requests per minute.
+Rate limits per IP: `/api/auth/*` 5 requests per second (refresh and logout have their own limits, see `docs/api.md`); registration 3 attempts, then one per 20 minutes; `/api/ai/*` 2 requests per minute.
 
 ### External API (`/api/v1`)
 
@@ -291,7 +293,7 @@ web/               # React frontend; web/dist is embedded into the binary
 
 ## Security
 
-- Passwords are hashed with bcrypt; JWT tokens live for 24 hours and are kept in `sessionStorage`.
+- Passwords are hashed with bcrypt. Web sessions: a 15-minute access JWT kept in the page's memory only (never in web storage) plus a rotating refresh token in an `HttpOnly; SameSite=Strict; Path=/api/auth` cookie (`Secure` outside development); only its sha256 hash is stored, and a session ends after 30 days without use or 90 days after the login.
 - Strict Content-Security-Policy (`internal/server/security.go`): scripts only from the own origin, no inline scripts, no `eval`.
 - HSTS, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`; request bodies are limited to 1 MB.
 - Rate limiters are in-memory and per instance: the deployment runs a single replica.

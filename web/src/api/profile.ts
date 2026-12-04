@@ -1,18 +1,17 @@
 import { ProfileData, ProfileUpdateRequest, WeightGoalRequest, WeightGoalProgress } from '@/types/profile';
+import { apiFetch } from './client';
 
 export type { ProfileData, ProfileUpdateRequest, WeightGoalRequest, WeightGoalProgress };
 
 class ProfileService {
   private getHeaders = () => {
-    const token = sessionStorage.getItem('token');
     return {
       'Content-Type': 'application/json',
-      ...(token && { Authorization: `Bearer ${token}` }),
     };
   }
 
   getProfile = async (): Promise<ProfileData> => {
-    const response = await fetch('/api/profile', {
+    const response = await apiFetch('/api/profile', {
       method: 'GET',
       headers: this.getHeaders(),
     });
@@ -25,7 +24,7 @@ class ProfileService {
   }
 
   updateProfile = async (data: ProfileUpdateRequest): Promise<ProfileData> => {
-    const response = await fetch('/api/profile', {
+    const response = await apiFetch('/api/profile', {
       method: 'PUT',
       headers: this.getHeaders(),
       body: JSON.stringify(data),
@@ -39,7 +38,7 @@ class ProfileService {
   }
 
   setWeightGoal = async (data: WeightGoalRequest): Promise<WeightGoalProgress> => {
-    const response = await fetch('/api/profile/goal', {
+    const response = await apiFetch('/api/profile/goal', {
       method: 'PUT',
       headers: this.getHeaders(),
       body: JSON.stringify(data),
@@ -54,7 +53,7 @@ class ProfileService {
   }
 
   clearWeightGoal = async (): Promise<void> => {
-    const response = await fetch('/api/profile/goal', {
+    const response = await apiFetch('/api/profile/goal', {
       method: 'DELETE',
       headers: this.getHeaders(),
     });
@@ -65,7 +64,7 @@ class ProfileService {
   }
 
   getWeightGoalProgress = async (): Promise<WeightGoalProgress | null> => {
-    const response = await fetch('/api/profile/goal', {
+    const response = await apiFetch('/api/profile/goal', {
       method: 'GET',
       headers: this.getHeaders(),
     });

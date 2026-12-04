@@ -1,3 +1,5 @@
+import { apiFetch } from './client';
+
 const API_BASE_URL = '/api';
 
 export interface HealthMetrics {
@@ -9,17 +11,13 @@ export interface HealthMetrics {
   health_status?: string;
 }
 
-const getHeaders = () => {
-  const token = sessionStorage.getItem('token');
-  return {
-    'Content-Type': 'application/json',
-    ...(token && { Authorization: `Bearer ${token}` }),
-  };
-};
+const getHeaders = () => ({
+  'Content-Type': 'application/json',
+});
 
 export const metricsService = {
   getHealthMetrics: async (): Promise<HealthMetrics> => {
-    const response = await fetch(`${API_BASE_URL}/metrics`, {
+    const response = await apiFetch(`${API_BASE_URL}/metrics`, {
       method: 'GET',
       headers: getHeaders(),
     });

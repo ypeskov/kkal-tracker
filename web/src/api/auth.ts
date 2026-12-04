@@ -1,4 +1,6 @@
 import { ProfileData } from '@/types/profile'
+import { SessionUser } from '@/types/auth'
+import { apiFetch, login, logout, restoreSession, RefreshOutcome } from './client'
 
 interface LoginRequest {
   email: string
@@ -20,36 +22,19 @@ interface ActivationResponse {
   message: string
 }
 
+// The session itself (tokens, refresh, logout) lives in ./client; this service is the auth API of the pages
 class AuthService {
-  async login(credentials: LoginRequest): Promise<{ token: string; user: ProfileData }> {
-    const response = await fetch('/api/auth/login', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(credentials),
-    })
+  // Stores the access token in memory; the browser stores the refresh cookie
+  login = (credentials: LoginRequest): Promise<SessionUser> => login(credentials)
 
-    if (!response.ok) {
-      throw new Error('Login failed')
-    }
+  // At app start: a new access token from the refresh cookie, if the browser still has a session
+  restoreSession = (): Promise<RefreshOutcome> => restoreSession()
 
-    const data = await response.json()
-    sessionStorage.setItem('token', data.token)
-    return data
-  }
+  // Ends the session on the server and in every tab of this browser
+  logout = (): Promise<void> => logout()
 
-  async getCurrentUser(): Promise<ProfileData> {
-    const token = sessionStorage.getItem('token')
-    if (!token) {
-      throw new Error('No token found')
-    }
-
-    const response = await fetch('/api/auth/me', {
-      headers: {
-        'Authorization': `Bearer ${token}`,
-      },
-    })
+  getCurrentUser = async (): Promise<ProfileData> => {
+    const response = await apiFetch('/api/auth/me')
 
     if (!response.ok) {
       throw new Error('Failed to get current user')
@@ -86,14 +71,6 @@ class AuthService {
     }
 
     return response.json()
-  }
-
-  logout() {
-    sessionStorage.removeItem('token')
-  }
-
-  getToken(): string | null {
-    return sessionStorage.getItem('token')
   }
 }
 

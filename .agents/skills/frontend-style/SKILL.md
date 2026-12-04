@@ -20,6 +20,24 @@ Strict Tailwind CSS utility-first approach with standardized layout patterns. Re
    `common.kcalPerDay`, `common.kcalPer100g` — no Latin "kg"/"kcal" in non-Latin locales
 7. Functional components with hooks, TanStack Query for server state, TanStack Router for routing, `lucide-react` icons
 
+## API calls
+Every request to an authenticated route goes through `apiFetch` of `web/src/api/client.ts` (same arguments and
+`Response` as `fetch`, so the service keeps its own error handling). It adds the Bearer token, which lives only in
+that module, and renews it on a 401 with one repeat of the request: never read or store a token, never build an
+`Authorization` header, never put a token into `sessionStorage` / `localStorage`. Pass a body that can be sent
+twice (a string). Only the public routes (`languages`, register, activation) use `fetch` directly. Session details:
+"Sessions" in `docs/architecture.md`.
+```ts
+import { apiFetch } from './client';
+
+const response = await apiFetch('/api/weight', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(data),
+});
+if (!response.ok) throw new Error('Failed to create weight entry');
+```
+
 ## Page layout
 Standard content pages (Dashboard, Food List, Profile, ...) — constrained width:
 ```tsx
@@ -100,6 +118,13 @@ always rendered and filled when copied, otherwise it is not announced reliably. 
   </p>
 </div>
 ```
+
+## Theme pitfalls
+- `max-w-sm`, `max-w-md`, `max-w-2xl` (any size the theme also defines as `--spacing-*` in `styles/tailwind.css`)
+  resolve to the spacing value (0.5rem, 0.75rem, 2rem), not to a container width: a card with `max-w-sm` collapses.
+  Use a fixed width such as `w-80` (the login card) plus `max-w-full`
+- `styles/global.css` sets `font-size` on `h1`–`h6` outside the Tailwind layers, so a `text-*` utility on a heading
+  has no effect
 
 ## List markers (temporary workaround)
 `web/src/styles/global.css` has `li { list-style: none }` outside the Tailwind layers, so `list-decimal` /

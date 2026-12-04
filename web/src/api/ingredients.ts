@@ -1,3 +1,5 @@
+import { apiFetch } from './client'
+
 export interface Ingredient {
   id: number
   name: string
@@ -77,10 +79,8 @@ const toSaveError = async (response: Response, fallback: string): Promise<Error>
 
 class IngredientService {
   private getAuthHeaders = () => {
-    const token = sessionStorage.getItem('token')
     return {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`,
     }
   }
 
@@ -89,7 +89,7 @@ class IngredientService {
   // Load all user ingredients and cache in sessionStorage
   loadAndCacheIngredients = async (): Promise<Ingredient[]> => {
     try {
-      const response = await fetch('/api/ingredients', {
+      const response = await apiFetch('/api/ingredients', {
         headers: this.getAuthHeaders(),
       })
 
@@ -182,7 +182,7 @@ class IngredientService {
   // Get ingredient by ID
   getIngredientById = async (id: number): Promise<Ingredient | null> => {
     try {
-      const response = await fetch(`/api/ingredients/${id}`, {
+      const response = await apiFetch(`/api/ingredients/${id}`, {
         headers: this.getAuthHeaders(),
       })
 
@@ -203,7 +203,7 @@ class IngredientService {
   // Create a new ingredient
   createIngredient = async (data: CreateIngredientData): Promise<Ingredient> => {
     try {
-      const response = await fetch('/api/ingredients', {
+      const response = await apiFetch('/api/ingredients', {
         method: 'POST',
         headers: this.getAuthHeaders(),
         body: JSON.stringify(data),
@@ -228,7 +228,7 @@ class IngredientService {
   // Update an existing ingredient
   updateIngredient = async (id: number, data: UpdateIngredientData): Promise<Ingredient> => {
     try {
-      const response = await fetch(`/api/ingredients/${id}`, {
+      const response = await apiFetch(`/api/ingredients/${id}`, {
         method: 'PUT',
         headers: this.getAuthHeaders(),
         body: JSON.stringify(data),
@@ -253,7 +253,7 @@ class IngredientService {
   // Delete an ingredient
   deleteIngredient = async (id: number): Promise<void> => {
     try {
-      const response = await fetch(`/api/ingredients/${id}`, {
+      const response = await apiFetch(`/api/ingredients/${id}`, {
         method: 'DELETE',
         headers: this.getAuthHeaders(),
       })

@@ -62,6 +62,7 @@ type Server struct {
 	weightRepo     repositories.WeightHistoryRepository
 	apiKeyRepo     repositories.APIKeyRepository
 	preferenceRepo repositories.UserPreferenceRepository
+	sessionRepo    repositories.UserSessionRepository
 }
 
 // setupRepositories configures the repositories; SQLite is the only supported database
@@ -73,6 +74,7 @@ func (s *Server) setupRepositories() {
 	s.weightRepo = repositories.NewWeightHistoryRepository(s.db, s.logger, repositories.DialectSQLite)
 	s.apiKeyRepo = repositories.NewAPIKeyRepository(s.db, repositories.DialectSQLite, s.logger)
 	s.preferenceRepo = repositories.NewUserPreferenceRepository(s.db, repositories.DialectSQLite, s.logger)
+	s.sessionRepo = repositories.NewUserSessionRepository(s.db, repositories.DialectSQLite, s.logger)
 	s.logger.Debug("Configured SQLite repositories")
 }
 
@@ -124,7 +126,7 @@ func (s *Server) Start() *http.Server {
 	emailService := emailservice.New(s.config, s.logger)
 
 	// Initialize auth service with all dependencies
-	authService := authservice.New(s.userRepo, s.tokenRepo, jwtService, emailService, s.logger)
+	authService := authservice.New(s.userRepo, s.tokenRepo, s.sessionRepo, jwtService, emailService, s.logger)
 	calorieService := calorieservice.New(s.calorieRepo, s.ingredientRepo, s.logger)
 	ingredientService := ingredientservice.New(s.ingredientRepo, s.logger)
 	profileService := profileservice.New(s.db, s.userRepo, s.weightRepo, s.logger)
@@ -138,7 +140,13 @@ func (s *Server) Start() *http.Server {
 	preferencesSvc := preferencesservice.New(s.preferenceRepo, s.logger)
 	totalsService := totalsservice.New(calorieService, s.logger)
 
-	authHandler := authhandler.NewHandler(authService, s.logger)
+	// The refresh cookie is Secure everywhere except development (fail closed: an unset ENVIRONMENT is production)
+	authHandler := authhandler.NewHandler(authService, !s.config.IsDevelopment(), authhandler.RefreshLimits{
+		Rejected: newRejectionCounter(s.logger, "auth-refresh-rejected",
+			authRefreshRejectedRateBurst, authRefreshRejectedRateInterval),
+		SessionAllowed: newSessionRateLimiter(s.logger, "auth-refresh-session",
+			authRefreshSessionRateBurst, authRefreshSessionRateInterval),
+	}, s.logger)
 	calorieHandler := calories.New(calorieService, s.logger)
 	ingredientHandler := ingredients.NewHandler(ingredientService, s.logger)
 	profileHandler := profile.NewProfileHandler(profileService, s.logger)
@@ -170,6 +178,9 @@ func (s *Server) Start() *http.Server {
 	registerRateLimiter := newRateLimiter(s.logger, "register", registerRateBurst, registerRateInterval)
 	authGroup := apiGroup.Group("/auth", authRateLimiter)
 	authHandler.RegisterRoutes(authGroup, authMiddleware, registerRateLimiter)
+	// Refresh and logout are outside that shared bucket (every open tab refreshes): rejected requests are counted
+	// per IP, valid refreshes per session (authhandler.RefreshLimits)
+	authHandler.RegisterSessionRoutes(apiGroup.Group("/auth"))
 
 	caloriesGroup := apiGroup.Group("/calories", authMiddleware.RequireAuth)
 	calorieHandler.RegisterRoutes(caloriesGroup)

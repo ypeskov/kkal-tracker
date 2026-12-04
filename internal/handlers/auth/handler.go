@@ -13,7 +13,11 @@ import (
 
 type Handler struct {
 	authService authservice.Servicer
-	logger      *slog.Logger
+	// secureCookies sets Secure on the refresh cookie: everywhere except ENVIRONMENT=development, where the dev
+	// server is also opened over plain HTTP
+	secureCookies bool
+	limits        RefreshLimits
+	logger        *slog.Logger
 }
 
 type LoginRequest struct {
@@ -28,6 +32,7 @@ type RegisterRequest struct {
 }
 
 type ResponseUser struct {
+	ID    int    `json:"id"`
 	Email string `json:"email"`
 }
 
@@ -36,15 +41,18 @@ type LoginResponse struct {
 	User  ResponseUser `json:"user"`
 }
 
-func NewHandler(authService authservice.Servicer, logger *slog.Logger) *Handler {
+func NewHandler(authService authservice.Servicer, secureCookies bool, limits RefreshLimits, logger *slog.Logger) *Handler {
 	return &Handler{
-		authService: authService,
-		logger:      logger,
+		authService:   authService,
+		secureCookies: secureCookies,
+		limits:        limits,
+		logger:        logger,
 	}
 }
 
 func (h *Handler) Login(c *echo.Context) error {
 	h.logger.Debug("Login called")
+	noStore(c)
 
 	var req LoginRequest
 	if err := c.Bind(&req); err != nil {
@@ -59,7 +67,7 @@ func (h *Handler) Login(c *echo.Context) error {
 
 	h.logger.Debug("Login attempt", "email", req.Email)
 
-	user, token, err := h.authService.Login(req.Email, req.Password)
+	tokens, err := h.authService.Login(req.Email, req.Password, refreshCookieValues(c))
 	if err != nil {
 		if errors.Is(err, authservice.ErrInvalidCredentials) {
 			h.logger.Warn("Login failed - invalid credentials", "email", req.Email, "remote_ip", c.RealIP())
@@ -73,15 +81,9 @@ func (h *Handler) Login(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "Internal server error")
 	}
 
-	responseUser := ResponseUser{
-		Email: user.Email,
-	}
-
-	h.logger.Debug("Login successful", "email", user.Email)
-	return c.JSON(http.StatusOK, LoginResponse{
-		Token: token,
-		User:  responseUser,
-	})
+	h.setRefreshCookie(c, tokens.RefreshToken, tokens.RefreshTokenTTL)
+	h.logger.Debug("Login successful", "email", tokens.User.Email)
+	return c.JSON(http.StatusOK, sessionResponse(tokens))
 }
 
 func (h *Handler) Register(c *echo.Context) error {
@@ -101,7 +103,7 @@ func (h *Handler) Register(c *echo.Context) error {
 	h.logger.Debug("Registration attempt", "email", req.Email, "language", req.LanguageCode)
 
 	// Web registration - skipActivation=false (requires email activation)
-	user, _, err := h.authService.Register(req.Email, req.Password, req.LanguageCode, false)
+	user, err := h.authService.Register(req.Email, req.Password, req.LanguageCode, false)
 	if err != nil {
 		if errors.Is(err, authservice.ErrUserAlreadyExists) {
 			return echo.NewHTTPError(http.StatusConflict, "User already exists")

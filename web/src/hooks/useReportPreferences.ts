@@ -1,4 +1,4 @@
-import { authService } from '@/api/auth';
+import { getSessionId } from '@/api/client';
 import { preferencesService } from '@/api/preferences';
 import { RouterContext } from '@/router';
 import { ReportPeriod, ReportPreferences, ReportSettings, ReportStepInterval } from '@/types/preferences';
@@ -112,7 +112,8 @@ function toReportPreferences(settings: ReportSettings, range: SavedRange): Repor
 class ReportPreferencesSaver {
   // Incremented on every change: lets a GET that was out during a change see that its response is older
   generation = 0;
-  private pending: { preferences: ReportPreferences; token: string | null } | null = null;
+  // session: the identity of the session that made the change (not the access token, which changes on every refresh)
+  private pending: { preferences: ReportPreferences; session: number | null } | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private inFlight = 0;
   private listening = false;
@@ -120,7 +121,7 @@ class ReportPreferencesSaver {
   schedule(preferences: ReportPreferences) {
     this.listen();
     this.generation++;
-    this.pending = { preferences, token: authService.getToken() };
+    this.pending = { preferences, session: getSessionId() };
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.timer = null;
@@ -142,10 +143,11 @@ class ReportPreferencesSaver {
     }
     if (this.pending === null || (this.inFlight > 0 && !force)) return;
 
-    const { preferences, token } = this.pending;
+    const { preferences, session } = this.pending;
     this.pending = null;
-    // Only for the session that made the change: after a logout or a login as someone else the change is dropped
-    if (token === null || token !== authService.getToken()) return;
+    // Only for the session that made the change: after a logout or a login (as anyone) the change is dropped; a token
+    // refresh within the session keeps it
+    if (session === null || session !== getSessionId()) return;
 
     this.inFlight++;
     preferencesService.saveReportPreferences(preferences)

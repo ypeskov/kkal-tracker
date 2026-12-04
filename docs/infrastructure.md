@@ -39,6 +39,16 @@
 - The PV is a hostPath: the production database is `<K8S_REPO_SERVER>/data/app.db` on the server (`/data/app.db` in
   the pod)
 
+## Migrations
+- Neither the server nor `deploy.sh` applies migrations; they are applied by hand with `cmd/migrate` against the
+  production database (the `deploy` skill: agree with the user first)
+- **Refresh-token sessions** (the first release with `POST /api/auth/refresh`): the migrations
+  `20261204072349_add_user_sessions.sql` and `20261204094436_add_user_session_retired_tokens.sql` must be applied
+  to the production database **before** the new version serves traffic. Without `user_sessions` every login fails
+  with a 500; without `user_session_retired_tokens` every refresh does. Both only add tables, which the previous
+  release ignores, so applying them before the rollout is safe; `migrate-down` of both leaves the schema of the
+  previous release
+
 ## Backups
 - CronJob (image `ypeskov/kkal-tracker-backup`, built from `kubernetes/backup/Dockerfile`: pinned rclone + sqlite3;
   receives only the `GDRIVE_*` settings) runs nightly at 02:00 Europe/Sofia (file names carry the UTC time):
@@ -58,7 +68,8 @@ PORT=8080
 JWT_SECRET=...                 # unset ENVIRONMENT means production: a strong JWT_SECRET (32+ chars) is then required
 LOG_LEVEL=debug
 ENVIRONMENT=development        # also makes Settings → AI download the -dev variant of the agent skill and marks the
-                               # MCP server (/api/mcp) and its skill with [DEV]
+                               # MCP server (/api/mcp) and its skill with [DEV], and drops Secure from the session
+                               # cookie (the dev server is also opened over plain HTTP by IP)
 APP_URL=https://...            # public URL: activation links, CORS origin, base URL of the downloaded skill and of the
                                # MCP endpoint shown in Settings → AI (no trailing /)
 # TRUSTED_PROXIES=10.42.0.0/16 # CIDR ranges whose X-Forwarded-For is trusted (default: loopback and private networks);

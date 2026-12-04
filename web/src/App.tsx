@@ -2,7 +2,9 @@ import { useState, useEffect, useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import Login from './components/Login';
+import SessionUnavailable from './components/SessionUnavailable';
 import { authService } from './api/auth';
+import { subscribeSession } from './api/client';
 import { ingredientService } from './api/ingredients';
 // App.css imports removed - using Tailwind CSS
 import { router } from './router';
@@ -16,11 +18,18 @@ const convertLanguageCode = (backendCode: string): string => {
   return backendCode.replace('_', '-');
 };
 
+// starting: the refresh at start has not answered yet; unavailable: it failed for another reason than "no session"
+type SessionStatus = 'starting' | 'authenticated' | 'anonymous' | 'unavailable';
+
 function App() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [isInitializing, setIsInitializing] = useState(true);
+  const [status, setStatus] = useState<SessionStatus>('starting');
+  const [startAttempt, setStartAttempt] = useState(0);
+  // The retry button of the unavailable screen was pressed and the new start has not answered yet
+  const [isRetryingStart, setIsRetryingStart] = useState(false);
+  // The same for the retry of /api/auth/me
+  const [isRetryingUser, setIsRetryingUser] = useState(false);
   const [currentPath, setCurrentPath] = useState(window.location.pathname);
 
   // Nothing cached for one account may be shown to or used for the next one in this tab. clear() also cancels the
@@ -30,19 +39,69 @@ function App() {
     ingredientService.clearCache();
   }, [queryClient]);
 
-  // The token goes first: a pending Reports settings save of this session sees it gone and is dropped
-  const endSession = useCallback(() => {
-    authService.logout();
-    resetClientState();
-    setIsAuthenticated(false);
-  }, [resetClientState]);
-
   // Cleared again at login: a mutation of the previous session that completed after the logout may have written to
   // the cache in its onSuccess
   const startSession = () => {
     resetClientState();
-    setIsAuthenticated(true);
+    setStatus('authenticated');
   };
+
+  // The session client has already dropped the token when it reports an end, so a pending Reports settings save of
+  // this session is dropped too. An end comes from a logout in this or another tab or from a refresh answered 401;
+  // a network error, 429 or 5xx never ends the session
+  useEffect(() => subscribeSession((event) => {
+    resetClientState();
+    if (event === 'accountChanged') {
+      // Another tab logged in as someone else: start over with that session
+      window.location.reload();
+      return;
+    }
+    setStatus('anonymous');
+  }), [resetClientState]);
+
+  // The access token is in memory only: every start (reload, new tab, browser restart) gets one from the refresh
+  // cookie before deciding between the app and the login screen
+  useEffect(() => {
+    let active = true;
+    authService.restoreSession()
+      .then((outcome) => {
+        if (!active) return;
+        if (outcome.kind === 'ok') {
+          resetClientState();
+          setStatus('authenticated');
+        } else {
+          setStatus(outcome.kind === 'failed' ? 'unavailable' : 'anonymous');
+        }
+      })
+      // The refresh could not run at all (e.g. Web Locks refused the request): never stay on the loading screen
+      .catch((error: unknown) => {
+        console.warn('Session check failed', error);
+        if (active) setStatus('unavailable');
+      })
+      .finally(() => {
+        if (active) setIsRetryingStart(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [startAttempt, resetClientState]);
+
+  // The unavailable screen stays, with the button disabled, until the new start answers
+  const retryStart = () => {
+    setIsRetryingStart(true);
+    setStartAttempt((attempt) => attempt + 1);
+  };
+
+  // A refetch of a failed query without data is "pending" again (the loading screen): the retry keeps the unavailable
+  // screen with the button disabled until the refetch, with its own retries, is over
+  const retryUser = () => {
+    setIsRetryingUser(true);
+    void refetchUser().finally(() => setIsRetryingUser(false));
+  };
+
+  const logout = useCallback(() => {
+    void authService.logout();
+  }, []);
 
   // Track pathname changes
   useEffect(() => {
@@ -73,26 +132,14 @@ function App() {
     };
   }, []);
 
-  useEffect(() => {
-    const token = authService.getToken();
-    if (token) {
-      setIsAuthenticated(true);
-    }
-    setIsInitializing(false);
-  }, []);
-
-  const { data: user, error, isLoading: isUserLoading } = useQuery({
+  // A failure here does not end the session (only a refresh answered 401 does): after two more tries (/api/auth/me
+  // shares the rate limit of /api/auth with login, register and activation) the retry screen is shown instead
+  const { data: user, isError: isUserError, isLoading: isUserLoading, refetch: refetchUser } = useQuery({
     queryKey: ['user'],
     queryFn: authService.getCurrentUser,
-    retry: false,
-    enabled: isAuthenticated,
+    retry: 2,
+    enabled: status === 'authenticated',
   });
-
-  useEffect(() => {
-    if (error && isAuthenticated) {
-      endSession();
-    }
-  }, [error, isAuthenticated, endSession]);
 
   // Apply user's language preference when user data is loaded
   useEffect(() => {
@@ -105,19 +152,21 @@ function App() {
   }, [user]);
 
 
-  if (isInitializing || (isAuthenticated && isUserLoading)) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-gray-600 text-lg">{t('common.loading')}</div>
-      </div>
-    );
+  const loadingScreen = (
+    <div className="min-h-screen flex items-center justify-center bg-gray-50">
+      <div className="text-gray-600 text-lg">{t('common.loading')}</div>
+    </div>
+  );
+
+  if (status === 'starting' || (status === 'authenticated' && isUserLoading && !isRetryingUser)) {
+    return loadingScreen;
   }
 
   // Check if current path is a public route (register or activate)
   const isPublicRoute = currentPath === '/register' || currentPath.startsWith('/activate/');
 
-  // Render public pages directly without RouterProvider
-  if (!isAuthenticated && isPublicRoute) {
+  // Render public pages directly without RouterProvider. They need no session, so a failed check does not block them
+  if (status !== 'authenticated' && isPublicRoute) {
     if (currentPath === '/register') {
       return <RegisterPage />;
     }
@@ -127,8 +176,12 @@ function App() {
     }
   }
 
+  if (status === 'unavailable') {
+    return <SessionUnavailable onRetry={retryStart} retrying={isRetryingStart} />;
+  }
+
   // Show login for unauthenticated users on protected routes
-  if (!isAuthenticated) {
+  if (status === 'anonymous') {
     return (
       <div className="min-h-screen bg-gray-100 flex flex-col items-center justify-center">
         <Login onLogin={startSession} />
@@ -136,10 +189,16 @@ function App() {
     );
   }
 
+  if (!user) {
+    return isUserError || isRetryingUser
+      ? <SessionUnavailable onRetry={retryUser} retrying={isRetryingUser} />
+      : loadingScreen;
+  }
+
   // Show app for authenticated users
   return (
     <div className="min-h-screen bg-gray-100">
-      <RouterProvider router={router} context={{ user: user!, onLogout: endSession }} />
+      <RouterProvider router={router} context={{ user, onLogout: logout }} />
     </div>
   );
 }

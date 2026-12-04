@@ -1,3 +1,4 @@
+import { apiFetch } from './client'
 import { ingredientService } from './ingredients'
 
 interface CalorieEntry {
@@ -21,10 +22,8 @@ interface CreateEntryResult {
 
 class CalorieService {
   private getAuthHeaders = () => {
-    const token = sessionStorage.getItem('token')
     return {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`,
     }
   }
 
@@ -38,7 +37,7 @@ class CalorieService {
 
     const url = `/api/calories${searchParams.toString() ? `?${searchParams.toString()}` : ''}`
     
-    const response = await fetch(url, {
+    const response = await apiFetch(url, {
       headers: this.getAuthHeaders(),
     })
 
@@ -50,7 +49,7 @@ class CalorieService {
   }
 
   addEntry = async (entry: CalorieEntry): Promise<CreateEntryResult> => {
-    const response = await fetch('/api/calories', {
+    const response = await apiFetch('/api/calories', {
       method: 'POST',
       headers: this.getAuthHeaders(),
       body: JSON.stringify(entry),
@@ -73,7 +72,7 @@ class CalorieService {
   }
 
   updateEntry = async (id: number, entry: CalorieEntry): Promise<CalorieEntry> => {
-    const response = await fetch(`/api/calories/${id}`, {
+    const response = await apiFetch(`/api/calories/${id}`, {
       method: 'PUT',
       headers: this.getAuthHeaders(),
       body: JSON.stringify(entry),
@@ -87,7 +86,7 @@ class CalorieService {
   }
 
   deleteEntry = async (id: number): Promise<void> => {
-    const response = await fetch(`/api/calories/${id}`, {
+    const response = await apiFetch(`/api/calories/${id}`, {
       method: 'DELETE',
       headers: this.getAuthHeaders(),
     })

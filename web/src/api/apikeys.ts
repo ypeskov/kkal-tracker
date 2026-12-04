@@ -1,3 +1,5 @@
+import { apiFetch } from './client';
+
 export interface APIKey {
   id: number;
   name: string;
@@ -23,15 +25,13 @@ export interface CreateAPIKeyResponse {
 
 class APIKeysService {
   private getHeaders() {
-    const token = sessionStorage.getItem('token');
     return {
       'Content-Type': 'application/json',
-      ...(token && { Authorization: `Bearer ${token}` }),
     };
   }
 
   listKeys = async (): Promise<APIKey[]> => {
-    const response = await fetch('/api/api-keys', {
+    const response = await apiFetch('/api/api-keys', {
       headers: this.getHeaders(),
     });
 
@@ -44,7 +44,7 @@ class APIKeysService {
   };
 
   createKey = async (request: CreateAPIKeyRequest): Promise<CreateAPIKeyResponse> => {
-    const response = await fetch('/api/api-keys', {
+    const response = await apiFetch('/api/api-keys', {
       method: 'POST',
       headers: this.getHeaders(),
       body: JSON.stringify(request),
@@ -59,7 +59,7 @@ class APIKeysService {
   };
 
   revokeKey = async (id: number): Promise<void> => {
-    const response = await fetch(`/api/api-keys/${id}/revoke`, {
+    const response = await apiFetch(`/api/api-keys/${id}/revoke`, {
       method: 'POST',
       headers: this.getHeaders(),
     });
@@ -71,7 +71,7 @@ class APIKeysService {
   };
 
   deleteKey = async (id: number): Promise<void> => {
-    const response = await fetch(`/api/api-keys/${id}`, {
+    const response = await apiFetch(`/api/api-keys/${id}`, {
       method: 'DELETE',
       headers: this.getHeaders(),
     });

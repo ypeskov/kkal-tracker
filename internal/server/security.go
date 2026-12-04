@@ -45,6 +45,17 @@ const (
 	apiMCPAuthRateBurst    = 20
 	apiMCPAuthRateInterval = time.Second
 
+	// Session refresh and logout, requests without a valid session: limited per IP, against floods. Valid sessions
+	// never touch this bucket, so the failures of others behind the same address (the load balancer hides client
+	// addresses) cannot lock them out. Every visit of a logged-out user starts with one such refresh
+	authRefreshRejectedRateBurst    = 20
+	authRefreshRejectedRateInterval = time.Second
+
+	// Session refresh with a valid session: limited per session. A tab refreshes once per access token lifetime
+	// (15 minutes) and at every page load; the burst covers a series of reloads
+	authRefreshSessionRateBurst    = 10
+	authRefreshSessionRateInterval = 6 * time.Second
+
 	// Skill download: every download creates an API key, so 5 at once, then one per minute per user
 	skillDownloadRateBurst    = 5
 	skillDownloadRateInterval = time.Minute
@@ -130,6 +141,24 @@ func rateLimiter(logger *slog.Logger, name string, burst int, interval time.Dura
 			return echo.NewHTTPError(http.StatusTooManyRequests, "Too many requests, please try again later")
 		},
 	})
+}
+
+// newSessionRateLimiter returns a rate limit keyed by the session id, for a check that runs after the session lookup
+// inside the handler. The caller logs a refusal. A store failure lets the request through
+func newSessionRateLimiter(logger *slog.Logger, name string, burst int, interval time.Duration) func(sessionID int) bool {
+	store := echomiddleware.NewRateLimiterMemoryStoreWithConfig(echomiddleware.RateLimiterMemoryStoreConfig{
+		Rate:      1 / interval.Seconds(),
+		Burst:     burst,
+		ExpiresIn: max(time.Duration(burst)*interval, minRateLimiterExpiry),
+	})
+	return func(sessionID int) bool {
+		allowed, err := store.Allow(strconv.Itoa(sessionID))
+		if err != nil {
+			logger.Error("Rate limiter failed", "limiter", name, "error", err)
+			return true
+		}
+		return allowed
+	}
 }
 
 // newRejectionCounter is a per-IP rate limiter for requests that an authentication check has already refused.

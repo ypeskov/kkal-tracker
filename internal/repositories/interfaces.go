@@ -87,3 +87,37 @@ type UserPreferenceRepository interface {
 	// Upsert stores the value of the key, replacing the previous one
 	Upsert(userID int, key, value string) error
 }
+
+// UserSessionRepository defines the contract for web session data access.
+// Token hashes are sha256 hex strings; the raw refresh token never reaches the repository
+type UserSessionRepository interface {
+	// Create stores a new session whose login time and last use are now
+	Create(userID int, tokenHash string, now time.Time) (*models.UserSession, error)
+	// GetByTokenHash returns the session whose current or previous token has this hash, ErrNotFound when there is none
+	GetByTokenHash(tokenHash string) (*models.UserSession, error)
+	// GetByRetiredTokenHash returns the session that retired a token with this hash, ErrNotFound when there is none
+	GetByRetiredTokenHash(tokenHash string) (*models.UserSession, error)
+	// Rotate replaces the current token of the session, but only while currentTokenHash is still the current one.
+	// The current token becomes the previous one, the old previous one is retired, and only the keepRetired newest
+	// retired tokens of the session stay. It reports whether this call did the rotation: false means another
+	// request changed the session first
+	Rotate(id int, currentTokenHash, newTokenHash string, now time.Time, keepRetired int) (bool, error)
+	// RotateFromPrevious replaces the current token while currentTokenHash and previousTokenHash are still the
+	// current and previous ones; the previous token stays, the replaced current one is retired, and only the
+	// keepRetired newest retired tokens stay. It reports whether this call did it
+	RotateFromPrevious(id int, currentTokenHash, previousTokenHash, newTokenHash string, now time.Time,
+		keepRetired int) (bool, error)
+	// Delete removes the session (and its retired tokens); a missing row is not an error
+	Delete(id int) error
+	// DeleteByTokenHash removes the session whose current, previous or a retired token has this hash and returns
+	// the row count
+	DeleteByTokenHash(tokenHash string) (int64, error)
+	// DeleteLeastRecentlyUsed keeps the keep most recently used sessions of the user, removes the others and
+	// returns their count
+	DeleteLeastRecentlyUsed(userID, keep int) (int64, error)
+	// DeleteByUserID removes every session of the user and returns the row count
+	DeleteByUserID(userID int) (int64, error)
+	// DeleteExpired removes the sessions of all users last used at or before lastUsedAtOrBefore or created at or
+	// before createdAtOrBefore, and returns the row count
+	DeleteExpired(lastUsedAtOrBefore, createdAtOrBefore time.Time) (int64, error)
+}

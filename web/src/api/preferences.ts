@@ -1,19 +1,18 @@
 import { ReportPreferences } from '@/types/preferences';
+import { apiFetch } from './client';
 
 export type { ReportPreferences };
 
 class PreferencesService {
   private getHeaders = () => {
-    const token = sessionStorage.getItem('token');
     return {
       'Content-Type': 'application/json',
-      ...(token && { Authorization: `Bearer ${token}` }),
     };
   }
 
   // Returns the raw response body: the caller validates it field by field (useReportPreferences)
   getReportPreferences = async (): Promise<unknown> => {
-    const response = await fetch('/api/preferences/reports', {
+    const response = await apiFetch('/api/preferences/reports', {
       method: 'GET',
       headers: this.getHeaders(),
     });
@@ -27,7 +26,7 @@ class PreferencesService {
 
   // Replaces the whole stored value. keepalive lets a save started right before a reload or a tab close complete
   saveReportPreferences = async (preferences: ReportPreferences): Promise<void> => {
-    const response = await fetch('/api/preferences/reports', {
+    const response = await apiFetch('/api/preferences/reports', {
       method: 'PUT',
       headers: this.getHeaders(),
       body: JSON.stringify(preferences),

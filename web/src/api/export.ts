@@ -1,3 +1,5 @@
+import { apiFetch } from './client';
+
 export type ExportDataType = 'weight' | 'food' | 'both';
 export type DeliveryType = 'download' | 'email';
 
@@ -14,15 +16,13 @@ export interface ExportEmailResponse {
 
 class ExportService {
   private getHeaders() {
-    const token = sessionStorage.getItem('token');
     return {
       'Content-Type': 'application/json',
-      ...(token && { Authorization: `Bearer ${token}` }),
     };
   }
 
   async exportData(request: ExportRequest): Promise<Blob | ExportEmailResponse> {
-    const response = await fetch('/api/export', {
+    const response = await apiFetch('/api/export', {
       method: 'POST',
       headers: this.getHeaders(),
       body: JSON.stringify(request),

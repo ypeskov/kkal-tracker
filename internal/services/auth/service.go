@@ -15,16 +15,20 @@ import (
 )
 
 type Service struct {
-	userRepo         repositories.UserRepository
-	tokenRepo        repositories.ActivationTokenRepository
-	jwtService       *auth.JWTService
-	emailService     *emailservice.Service
-	logger           *slog.Logger
+	userRepo     repositories.UserRepository
+	tokenRepo    repositories.ActivationTokenRepository
+	sessionRepo  repositories.UserSessionRepository
+	jwtService   *auth.JWTService
+	emailService *emailservice.Service
+	logger       *slog.Logger
+	// now is the clock of the session timeouts; replaced in tests
+	now func() time.Time
 }
 
 func New(
 	userRepo repositories.UserRepository,
 	tokenRepo repositories.ActivationTokenRepository,
+	sessionRepo repositories.UserSessionRepository,
 	jwtService *auth.JWTService,
 	emailService *emailservice.Service,
 	logger *slog.Logger,
@@ -32,43 +36,45 @@ func New(
 	return &Service{
 		userRepo:     userRepo,
 		tokenRepo:    tokenRepo,
+		sessionRepo:  sessionRepo,
 		jwtService:   jwtService,
 		emailService: emailService,
 		logger:       logger.With("service", "auth"),
+		now:          time.Now,
 	}
 }
 
-func (s *Service) Login(email, password string) (*models.User, string, error) {
+// Login checks the credentials and starts a new session. A failed login creates no session
+func (s *Service) Login(email, password string, currentRefreshTokens []string) (*SessionTokens, error) {
 	s.logger.Debug("Login called", "email", email)
 
 	user, err := s.userRepo.GetByEmail(email)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, "", ErrInvalidCredentials
+			return nil, ErrInvalidCredentials
 		}
 		s.logger.Error("failed to get user by email", "error", err)
-		return nil, "", err
+		return nil, err
 	}
 
 	if !user.CheckPassword(password) {
 		s.logger.Debug("Login failed - invalid password", "email", email)
-		return nil, "", ErrInvalidCredentials
+		return nil, ErrInvalidCredentials
 	}
 
 	// Check if user is activated
 	if !user.IsActive {
 		s.logger.Debug("Login failed - user not activated", "email", email, "user_id", user.ID)
-		return nil, "", ErrUserNotActivated
+		return nil, ErrUserNotActivated
 	}
 
-	token, err := s.jwtService.GenerateToken(user.ID, user.Email)
+	tokens, err := s.startSession(user, currentRefreshTokens)
 	if err != nil {
-		s.logger.Error("failed to generate token", "error", err)
-		return nil, "", err
+		return nil, err
 	}
 
 	s.logger.Debug("Login successful", "email", email, "user_id", user.ID)
-	return user, token, nil
+	return tokens, nil
 }
 
 func (s *Service) GetCurrentUser(userID int) (*models.User, error) {
@@ -87,26 +93,26 @@ func (s *Service) GetCurrentUser(userID int) (*models.User, error) {
 	return user, nil
 }
 
-func (s *Service) Register(email, password, languageCode string, skipActivation bool) (*models.User, string, error) {
+func (s *Service) Register(email, password, languageCode string, skipActivation bool) (*models.User, error) {
 	s.logger.Debug("Register called", "email", email, "language", languageCode, "skip_activation", skipActivation)
 
 	// Check if user already exists
 	existingUser, err := s.userRepo.GetByEmail(email)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		s.logger.Error("failed to check existing user", "error", err)
-		return nil, "", err
+		return nil, err
 	}
 
 	if existingUser != nil {
 		s.logger.Debug("Register failed - user already exists", "email", email)
-		return nil, "", ErrUserAlreadyExists
+		return nil, ErrUserAlreadyExists
 	}
 
 	// Hash the password
 	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
 		s.logger.Error("failed to hash password", "error", err)
-		return nil, "", err
+		return nil, err
 	}
 
 	if skipActivation {
@@ -116,18 +122,12 @@ func (s *Service) Register(email, password, languageCode string, skipActivation 
 		user, err := s.userRepo.CreateWithLanguage(email, string(hashedPassword), languageCode, true)
 		if err != nil {
 			s.logger.Error("failed to create active user", "error", err)
-			return nil, "", err
+			return nil, err
 		}
 
-		// Generate JWT token for immediate use
-		token, err := s.jwtService.GenerateToken(user.ID, user.Email)
-		if err != nil {
-			s.logger.Error("Failed to generate token for new active user", "error", err)
-			return nil, "", err
-		}
-
+		// No token and no session: the user logs in like everybody else
 		s.logger.Info("Active user created successfully", "email", email, "user_id", user.ID)
-		return user, token, nil
+		return user, nil
 	} else {
 		// Web registration path: Create INACTIVE user, send activation email
 		s.logger.Debug("Creating inactive user (skipActivation=false)", "email", email)
@@ -135,7 +135,7 @@ func (s *Service) Register(email, password, languageCode string, skipActivation 
 		user, err := s.userRepo.CreateWithLanguage(email, string(hashedPassword), languageCode, false)
 		if err != nil {
 			s.logger.Error("failed to create inactive user", "error", err)
-			return nil, "", err
+			return nil, err
 		}
 
 		// Generate activation token (expires in 24 hours)
@@ -147,7 +147,7 @@ func (s *Service) Register(email, password, languageCode string, skipActivation 
 			if deleteErr := s.userRepo.Delete(user.ID); deleteErr != nil {
 				s.logger.Error("Failed to rollback user creation", "error", deleteErr, "user_id", user.ID)
 			}
-			return nil, "", err
+			return nil, err
 		}
 
 		// Send activation email
@@ -170,11 +170,11 @@ func (s *Service) Register(email, password, languageCode string, skipActivation 
 
 			s.logger.Warn("Registration rolled back due to email failure", "email", email, "user_id", user.ID)
 			// Return error to frontend - registration failed
-			return nil, "", ErrEmailSendFailed
+			return nil, ErrEmailSendFailed
 		}
 
 		s.logger.Info("Inactive user created, activation email sent", "email", email, "user_id", user.ID)
-		return user, "", nil // No JWT token for inactive users
+		return user, nil
 	}
 }
 

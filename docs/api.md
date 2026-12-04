@@ -3,8 +3,31 @@
 All routes are under `/api`.
 
 - `GET /api/languages` - supported languages (public, no auth)
-- `/api/auth/*` - authentication (rate limited: 5 req/sec per IP)
-  - `POST /api/auth/login` - login
+- `/api/auth/*` - authentication (rate limited: 5 req/sec per IP, except refresh and logout, see there). Sessions:
+  `docs/architecture.md` → "Sessions"
+  - `POST /api/auth/login` - login. Body `{email, password}`. 200 `{"token": "<access JWT, 15 min>", "user": {"id",
+    "email"}}` and the refresh cookie `kkal_refresh` (`HttpOnly; Secure; SameSite=Strict; Path=/api/auth`, `Max-Age`
+    30 days; no `Secure` with `ENVIRONMENT=development`). The sessions of the refresh cookies sent with the login
+    end; the user keeps the 50 most recently used sessions. 400 invalid body, 401 `Invalid credentials`, 403 not
+    activated, 500: no cookie, no session
+  - `POST /api/auth/refresh` - new access token for the refresh cookie (no body, no Bearer token; of several
+    `kkal_refresh` cookies a current or previous token wins over a retired one, then the first cookie). 200 in the shape of the login answer,
+    with a rotated cookie; the previous token gets 200 without `Set-Cookie` within 10 s of the last rotation, and
+    after that 200 with a rotated cookie (the answer of the last refresh may have been lost). 401
+    `{"message": "Invalid session"}` for every refusal (no or unknown cookie, expired session, inactive or deleted
+    user, a retired token, i.e. two or more rotations old, which also ends the session) and the cookie is cleared;
+    500 keeps the cookie; 403 when `Sec-Fetch-Site` is present and not `same-origin`. 429 `{"message": "Too many
+    requests, please try again later"}` changes no cookie and no session: a valid session refreshes at most 10 times
+    at once, then once per 6 s; refusals (401) with a refresh cookie are counted per IP, 20 at once, then 1 per
+    second, and over that the IP gets 429 instead of 401 (a request without any refresh cookie is never counted:
+    always 401). Not in the shared 5 req/s bucket
+  - `POST /api/auth/logout` - ends the sessions of the refresh cookies (current, previous or retired token; no Bearer
+    token needed) and clears the cookie: 204, also without a cookie or with an unknown one; 403 as for refresh. A
+    logout with a refresh cookie that ends no session counts against the per-IP refusals of refresh (over the limit: 429, the cookie is
+    cleared all the same). Not in the shared 5 req/s bucket. A database failure is a 500
+    `{"message": "Internal server error"}`, and the cookie is cleared all the same (the session row may remain on the
+    server until it expires). Login, refresh and logout answer with
+    `Cache-Control: no-store`
   - `POST /api/auth/register` - registration (additionally: 3 attempts, then 1 per 20 min per IP)
   - `GET /api/auth/activate/:token` - activate the account from the email link
   - `GET /api/auth/me` - current user (requires auth)

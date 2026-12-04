@@ -1,4 +1,5 @@
 import { filenameFromContentDisposition } from '@/utils/download';
+import { apiFetch } from './client';
 
 export const FOOD_LOG_SKILL_FALLBACK_FILENAME = 'kkal-tracker-food-log.zip';
 
@@ -19,18 +20,10 @@ export class SkillDownloadError extends Error {
 }
 
 class SkillsService {
-  private getHeaders() {
-    const token = sessionStorage.getItem('token');
-    return {
-      ...(token && { Authorization: `Bearer ${token}` }),
-    };
-  }
-
   // Every call creates a new API key on the server and returns the skill zip with that key inside
   downloadFoodLogSkill = async (): Promise<SkillDownload> => {
-    const response = await fetch('/api/skills/food-log/download', {
+    const response = await apiFetch('/api/skills/food-log/download', {
       method: 'POST',
-      headers: this.getHeaders(),
     });
 
     if (!response.ok) {

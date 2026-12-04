@@ -23,19 +23,46 @@ type fakeAuthService struct {
 	loginCalls    int
 	registerCalls int
 	loginErr      error
+
+	// Session calls: the refresh cookie values the handler passed (joined with "|") and the answers to give
+	loginCookie   string
+	refreshCalls  []string
+	refreshLimit  func(sessionID int) bool
+	refreshResult *authservice.SessionTokens
+	refreshErr    error
+	logoutCalls   []string
+	logoutEnded   bool
+	logoutErr     error
 }
 
-func (f *fakeAuthService) Login(email, password string) (*models.User, string, error) {
+func (f *fakeAuthService) Login(email, password string, currentRefreshTokens []string) (*authservice.SessionTokens, error) {
 	f.loginCalls++
+	f.loginCookie = strings.Join(currentRefreshTokens, "|")
 	if f.loginErr != nil {
-		return nil, "", f.loginErr
+		return nil, f.loginErr
 	}
-	return &models.User{Email: email}, "token", nil
+	return &authservice.SessionTokens{
+		User:            &models.User{ID: 7, Email: email},
+		AccessToken:     "access-token",
+		RefreshToken:    "refresh-token",
+		RefreshTokenTTL: authservice.SessionIdleTimeout,
+	}, nil
 }
 
-func (f *fakeAuthService) Register(email, password, languageCode string, skipActivation bool) (*models.User, string, error) {
+func (f *fakeAuthService) Refresh(refreshTokens []string, allow func(sessionID int) bool) (*authservice.SessionTokens, error) {
+	f.refreshCalls = append(f.refreshCalls, strings.Join(refreshTokens, "|"))
+	f.refreshLimit = allow
+	return f.refreshResult, f.refreshErr
+}
+
+func (f *fakeAuthService) Logout(refreshTokens []string) (bool, error) {
+	f.logoutCalls = append(f.logoutCalls, strings.Join(refreshTokens, "|"))
+	return f.logoutEnded, f.logoutErr
+}
+
+func (f *fakeAuthService) Register(email, password, languageCode string, skipActivation bool) (*models.User, error) {
 	f.registerCalls++
-	return &models.User{Email: email}, "", nil
+	return &models.User{Email: email}, nil
 }
 
 func (f *fakeAuthService) GetCurrentUser(userID int) (*models.User, error) {
@@ -53,7 +80,7 @@ func performRequest(t *testing.T, handle func(h *Handler) echo.HandlerFunc, body
 	e.Validator = middleware.NewValidator()
 
 	service := &fakeAuthService{}
-	h := NewHandler(service, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h := NewHandler(service, true, RefreshLimits{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
 	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
 	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
@@ -147,7 +174,7 @@ func TestLoginFailureIsLoggedAtWarnLevel(t *testing.T) {
 
 			e := echo.New()
 			e.Validator = middleware.NewValidator()
-			h := NewHandler(&fakeAuthService{loginErr: tt.loginErr}, logger)
+			h := NewHandler(&fakeAuthService{loginErr: tt.loginErr}, true, RefreshLimits{}, logger)
 
 			req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"email":"user@example.com","password":"wrong"}`))
 			req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)

@@ -1,4 +1,4 @@
-import { authService } from './auth';
+import { apiFetch } from './client';
 
 const API_BASE_URL = '/api/reports';
 
@@ -21,7 +21,6 @@ class ReportsService {
   private getHeaders() {
     return {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${authService.getToken()}`,
     };
   }
 
@@ -33,7 +32,7 @@ class ReportsService {
     const queryString = params.toString();
     const url = `${API_BASE_URL}/data${queryString ? `?${queryString}` : ''}`;
 
-    const response = await fetch(url, {
+    const response = await apiFetch(url, {
       headers: this.getHeaders(),
     });
 

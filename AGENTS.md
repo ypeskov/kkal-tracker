@@ -49,6 +49,11 @@ migrated SQLite database with a fake SMTP server (register → activation → lo
   a sign-in. Do not add a frontend route or a fallback under `/.well-known/`. For the same reason the frontend
   (files and the SPA fallback) answers only `GET` and `HEAD`: any other method outside `/api` is a 404, so
   `POST /register` or `POST /token` never returns the index page
+- **Sessions**: the refresh cookie `kkal_refresh` stays `HttpOnly`, `SameSite=Strict`, `Path=/api/auth` (`Secure`
+  except `ENVIRONMENT=development`); only its sha256 hash is stored, neither is ever logged. CORS never gets
+  `AllowCredentials`. No token goes to `sessionStorage` / `localStorage`: the access token lives in JS memory only,
+  in `web/src/api/client.ts`; every authenticated frontend request goes through its `apiFetch`.
+  A future password change / reset must call `RevokeAllSessions` (see "Sessions" in `docs/architecture.md`)
 - **Secrets**: API keys never go to the repository (the skill template holds the `API_KEY_HERE` placeholder; a real
   key is put into the skill's client only inside the Settings → AI download zip; `skills/*/api_key` stays in
   `.gitignore` / `.dockerignore` as a safety net); `.env` / `.env.secret` exist only locally and on the server

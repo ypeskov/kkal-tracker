@@ -1,9 +1,18 @@
 # Features
 
-- **User Authentication**: JWT-based login/register/activate with bcrypt password hashing and email activation
-- **Persistent Sessions**: JWT tokens stored in sessionStorage, survive page reloads. Logout (also the automatic one
-  when the current user cannot be loaded) and login clear the client caches (TanStack Query cache, the ingredient
-  cache in sessionStorage), so nothing of the previous account is shown or used in the same tab
+- **User Authentication**: login/register/activate with bcrypt password hashing and email activation
+- **Persistent Sessions**: a login starts a server-side session that survives tab closes and browser restarts for
+  as long as the app is used: it ends after 30 days without use or 90 days after the login, whichever comes first.
+  The browser keeps it in an `HttpOnly` cookie that scripts cannot read; the short-lived access token (15 minutes)
+  is kept in the page's memory only and renewed automatically, without a visible error. Logout ends the session on
+  the server (other devices stay logged in); reuse of an old session token ends the session.
+  - Tabs of one browser share the session: a logout in one tab returns the other open tabs to the login screen at
+    once, and a login as another account in one tab resets the tabs that show the previous one (they reload)
+  - Only a session the server refuses logs the user out. When the session cannot be checked (no network, the server
+    busy or failing), the app shows a "could not connect" message with a retry button instead of the login screen
+  - Logout, login, the end of the session and an account change clear the client caches (TanStack Query cache, the
+    ingredient cache in sessionStorage), so nothing of the previous account is shown or used in the tab; a pending
+    Reports settings save is dropped then, but not on a mere token renewal
 - **Calorie Tracking**: food entries with name, weight, kcal/100g, auto-calculated totals
   - An entry keeps its own nutrients per 100 g: fats, carbs, proteins and dietary fibre (`fiber`). Each of them may be
     unknown (NULL), which is not the same as 0: a known zero (meat has no fibre) counts as data, an unknown value

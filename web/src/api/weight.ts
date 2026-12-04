@@ -1,4 +1,4 @@
-import { authService } from './auth';
+import { apiFetch } from './client';
 
 const API_BASE_URL = '/api/weight';
 
@@ -24,7 +24,6 @@ class WeightService {
   private getHeaders() {
     return {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${authService.getToken()}`,
     };
   }
 
@@ -36,7 +35,7 @@ class WeightService {
     const queryString = params.toString();
     const url = `${API_BASE_URL}${queryString ? `?${queryString}` : ''}`;
 
-    const response = await fetch(url, {
+    const response = await apiFetch(url, {
       headers: this.getHeaders(),
     });
 
@@ -48,7 +47,7 @@ class WeightService {
   }
 
   async createWeightEntry(data: CreateWeightRequest): Promise<WeightEntry> {
-    const response = await fetch(API_BASE_URL, {
+    const response = await apiFetch(API_BASE_URL, {
       method: 'POST',
       headers: this.getHeaders(),
       body: JSON.stringify(data),
@@ -62,7 +61,7 @@ class WeightService {
   }
 
   async updateWeightEntry(id: number, data: UpdateWeightRequest): Promise<WeightEntry> {
-    const response = await fetch(`${API_BASE_URL}/${id}`, {
+    const response = await apiFetch(`${API_BASE_URL}/${id}`, {
       method: 'PUT',
       headers: this.getHeaders(),
       body: JSON.stringify(data),
@@ -76,7 +75,7 @@ class WeightService {
   }
 
   async deleteWeightEntry(id: number): Promise<void> {
-    const response = await fetch(`${API_BASE_URL}/${id}`, {
+    const response = await apiFetch(`${API_BASE_URL}/${id}`, {
       method: 'DELETE',
       headers: this.getHeaders(),
     });

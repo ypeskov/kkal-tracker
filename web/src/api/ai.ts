@@ -1,4 +1,4 @@
-import { authService } from './auth';
+import { apiFetch } from './client';
 
 const API_BASE_URL = '/api/ai';
 
@@ -22,12 +22,11 @@ class AIService {
   private getHeaders() {
     return {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${authService.getToken()}`,
     };
   }
 
   async getStatus(): Promise<AIStatus> {
-    const response = await fetch(`${API_BASE_URL}/status`, {
+    const response = await apiFetch(`${API_BASE_URL}/status`, {
       headers: this.getHeaders(),
     });
 
@@ -39,7 +38,7 @@ class AIService {
   }
 
   async analyze(request: AnalyzeRequest): Promise<AnalysisResult> {
-    const response = await fetch(`${API_BASE_URL}/analyze`, {
+    const response = await apiFetch(`${API_BASE_URL}/analyze`, {
       method: 'POST',
       headers: this.getHeaders(),
       body: JSON.stringify(request),

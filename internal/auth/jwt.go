@@ -7,6 +7,11 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
+// AccessTokenTTL is the lifetime of the access JWT. It is short because the Bearer check is stateless: a token
+// stays valid until it expires, also after a logout. The session itself lives in the refresh token
+// (see internal/services/auth/session.go)
+const AccessTokenTTL = 15 * time.Minute
+
 type Claims struct {
 	UserID int    `json:"user_id"`
 	Email  string `json:"email"`
@@ -24,12 +29,13 @@ func NewJWTService(secretKey string) *JWTService {
 }
 
 func (s *JWTService) GenerateToken(userID int, email string) (string, error) {
+	now := time.Now()
 	claims := &Claims{
 		UserID: userID,
 		Email:  email,
 		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour)),
-			IssuedAt:  jwt.NewNumericDate(time.Now()),
+			ExpiresAt: jwt.NewNumericDate(now.Add(AccessTokenTTL)),
+			IssuedAt:  jwt.NewNumericDate(now),
 		},
 	}
 

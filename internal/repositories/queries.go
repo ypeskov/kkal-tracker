@@ -65,6 +65,21 @@ const (
 	// User preference queries
 	QueryGetUserPreference    = "getUserPreference"
 	QueryUpsertUserPreference = "upsertUserPreference"
+
+	// User session queries
+	QueryCreateUserSession            = "createUserSession"
+	QueryGetUserSessionByTokenHash    = "getUserSessionByTokenHash"
+	QueryRotateUserSession            = "rotateUserSession"
+	QueryRetireUserSessionPrevious    = "retireUserSessionPrevious"
+	QueryRotateUserSessionFromPrev    = "rotateUserSessionFromPrevious"
+	QueryRetireUserSessionCurrent     = "retireUserSessionCurrent"
+	QueryGetUserSessionByRetiredHash  = "getUserSessionByRetiredTokenHash"
+	QueryDeleteLeastRecentlyUsed      = "deleteLeastRecentlyUsedUserSessions"
+	QueryPruneRetiredTokens           = "pruneUserSessionRetiredTokens"
+	QueryDeleteUserSession            = "deleteUserSession"
+	QueryDeleteUserSessionByTokenHash = "deleteUserSessionByTokenHash"
+	QueryDeleteUserSessionsByUserID   = "deleteUserSessionsByUserID"
+	QueryDeleteExpiredUserSessions    = "deleteExpiredUserSessions"
 )
 
 // buildKey creates a query key by combining query name and dialect
@@ -653,6 +668,161 @@ func getQueries() map[string]string {
 		INSERT INTO user_preferences (user_id, pref_key, value, updated_at)
 		VALUES ($1, $2, $3, CURRENT_TIMESTAMP)
 		ON CONFLICT (user_id, pref_key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at
+	`,
+
+		// User session queries. Times are Unix milliseconds
+		buildKey(QueryCreateUserSession, DialectSQLite): `
+		INSERT INTO user_sessions (user_id, token_hash, created_at, last_used_at)
+		VALUES (?, ?, ?, ?)
+	`,
+		buildKey(QueryCreateUserSession, DialectPostgres): `
+		INSERT INTO user_sessions (user_id, token_hash, created_at, last_used_at)
+		VALUES ($1, $2, $3, $4)
+		RETURNING id
+	`,
+
+		// The session a refresh token belongs to, whether it is the current token or the one before it.
+		// The hash is bound twice
+		buildKey(QueryGetUserSessionByTokenHash, DialectSQLite): `
+		SELECT id, user_id, token_hash, previous_token_hash, rotated_at, created_at, last_used_at
+		FROM user_sessions
+		WHERE token_hash = ? OR previous_token_hash = ?
+	`,
+		buildKey(QueryGetUserSessionByTokenHash, DialectPostgres): `
+		SELECT id, user_id, token_hash, previous_token_hash, rotated_at, created_at, last_used_at
+		FROM user_sessions
+		WHERE token_hash = $1 OR previous_token_hash = $2
+	`,
+
+		// Compare-and-swap on the current hash: of two concurrent rotations of one token only one changes a row.
+		// previous_token_hash takes the value token_hash had before the statement
+		buildKey(QueryRotateUserSession, DialectSQLite): `
+		UPDATE user_sessions
+		SET previous_token_hash = token_hash, token_hash = ?, rotated_at = ?, last_used_at = ?
+		WHERE id = ? AND token_hash = ?
+	`,
+		buildKey(QueryRotateUserSession, DialectPostgres): `
+		UPDATE user_sessions
+		SET previous_token_hash = token_hash, token_hash = $1, rotated_at = $2, last_used_at = $3
+		WHERE id = $4 AND token_hash = $5
+	`,
+
+		// Retires the previous token of a rotation (run in its transaction, before QueryRotateUserSession, with the
+		// same compare-and-swap condition). Nothing to retire before the first rotation
+		buildKey(QueryRetireUserSessionPrevious, DialectSQLite): `
+		INSERT INTO user_session_retired_tokens (token_hash, session_id, retired_at)
+		SELECT previous_token_hash, id, ? FROM user_sessions
+		WHERE id = ? AND token_hash = ? AND previous_token_hash IS NOT NULL
+	`,
+		buildKey(QueryRetireUserSessionPrevious, DialectPostgres): `
+		INSERT INTO user_session_retired_tokens (token_hash, session_id, retired_at)
+		SELECT previous_token_hash, id, $1 FROM user_sessions
+		WHERE id = $2 AND token_hash = $3 AND previous_token_hash IS NOT NULL
+	`,
+
+		// A rotation from the previous token (its answer may have been lost): a new current token, the previous one
+		// stays. Compare-and-swap on both hashes
+		buildKey(QueryRotateUserSessionFromPrev, DialectSQLite): `
+		UPDATE user_sessions
+		SET token_hash = ?, rotated_at = ?, last_used_at = ?
+		WHERE id = ? AND token_hash = ? AND previous_token_hash = ?
+	`,
+		buildKey(QueryRotateUserSessionFromPrev, DialectPostgres): `
+		UPDATE user_sessions
+		SET token_hash = $1, rotated_at = $2, last_used_at = $3
+		WHERE id = $4 AND token_hash = $5 AND previous_token_hash = $6
+	`,
+
+		// Retires the replaced current token of QueryRotateUserSessionFromPrev (same transaction, same condition)
+		buildKey(QueryRetireUserSessionCurrent, DialectSQLite): `
+		INSERT INTO user_session_retired_tokens (token_hash, session_id, retired_at)
+		SELECT token_hash, id, ? FROM user_sessions
+		WHERE id = ? AND token_hash = ? AND previous_token_hash = ?
+	`,
+		buildKey(QueryRetireUserSessionCurrent, DialectPostgres): `
+		INSERT INTO user_session_retired_tokens (token_hash, session_id, retired_at)
+		SELECT token_hash, id, $1 FROM user_sessions
+		WHERE id = $2 AND token_hash = $3 AND previous_token_hash = $4
+	`,
+
+		// Keeps the newest retired tokens of the session (the last bound) and deletes the older ones. rowid is the
+		// retirement order: a new row always gets a rowid above every row of its session. Both parts are searches
+		// of the covering index on session_id (which is ordered by rowid within a session)
+		buildKey(QueryPruneRetiredTokens, DialectSQLite): `
+		DELETE FROM user_session_retired_tokens
+		WHERE session_id = ? AND rowid <= (
+			SELECT rowid FROM user_session_retired_tokens WHERE session_id = ?
+			ORDER BY rowid DESC LIMIT 1 OFFSET ?
+		)
+	`,
+		buildKey(QueryPruneRetiredTokens, DialectPostgres): `
+		DELETE FROM user_session_retired_tokens
+		WHERE session_id = $1 AND retired_at <= (
+			SELECT retired_at FROM user_session_retired_tokens WHERE session_id = $2
+			ORDER BY retired_at DESC LIMIT 1 OFFSET $3
+		)
+	`,
+
+		buildKey(QueryGetUserSessionByRetiredHash, DialectSQLite): `
+		SELECT s.id, s.user_id, s.token_hash, s.previous_token_hash, s.rotated_at, s.created_at, s.last_used_at
+		FROM user_session_retired_tokens r
+		JOIN user_sessions s ON s.id = r.session_id
+		WHERE r.token_hash = ?
+	`,
+		buildKey(QueryGetUserSessionByRetiredHash, DialectPostgres): `
+		SELECT s.id, s.user_id, s.token_hash, s.previous_token_hash, s.rotated_at, s.created_at, s.last_used_at
+		FROM user_session_retired_tokens r
+		JOIN user_sessions s ON s.id = r.session_id
+		WHERE r.token_hash = $1
+	`,
+
+		// Keeps the most recently used sessions of the user (the user id is bound twice, then the number to keep)
+		buildKey(QueryDeleteLeastRecentlyUsed, DialectSQLite): `
+		DELETE FROM user_sessions
+		WHERE user_id = ? AND id NOT IN (
+			SELECT id FROM user_sessions WHERE user_id = ? ORDER BY last_used_at DESC, id DESC LIMIT ?
+		)
+	`,
+		buildKey(QueryDeleteLeastRecentlyUsed, DialectPostgres): `
+		DELETE FROM user_sessions
+		WHERE user_id = $1 AND id NOT IN (
+			SELECT id FROM user_sessions WHERE user_id = $2 ORDER BY last_used_at DESC, id DESC LIMIT $3
+		)
+	`,
+
+		buildKey(QueryDeleteUserSession, DialectSQLite): `
+		DELETE FROM user_sessions WHERE id = ?
+	`,
+		buildKey(QueryDeleteUserSession, DialectPostgres): `
+		DELETE FROM user_sessions WHERE id = $1
+	`,
+
+		// The session of a current, previous or retired token. The hash is bound three times
+		buildKey(QueryDeleteUserSessionByTokenHash, DialectSQLite): `
+		DELETE FROM user_sessions
+		WHERE token_hash = ? OR previous_token_hash = ?
+			OR id IN (SELECT session_id FROM user_session_retired_tokens WHERE token_hash = ?)
+	`,
+		buildKey(QueryDeleteUserSessionByTokenHash, DialectPostgres): `
+		DELETE FROM user_sessions
+		WHERE token_hash = $1 OR previous_token_hash = $2
+			OR id IN (SELECT session_id FROM user_session_retired_tokens WHERE token_hash = $3)
+	`,
+
+		buildKey(QueryDeleteUserSessionsByUserID, DialectSQLite): `
+		DELETE FROM user_sessions WHERE user_id = ?
+	`,
+		buildKey(QueryDeleteUserSessionsByUserID, DialectPostgres): `
+		DELETE FROM user_sessions WHERE user_id = $1
+	`,
+
+		// Sessions past the idle timeout (last use at or before the first bound) or the absolute one (login at or
+		// before the second bound)
+		buildKey(QueryDeleteExpiredUserSessions, DialectSQLite): `
+		DELETE FROM user_sessions WHERE last_used_at <= ? OR created_at <= ?
+	`,
+		buildKey(QueryDeleteExpiredUserSessions, DialectPostgres): `
+		DELETE FROM user_sessions WHERE last_used_at <= $1 OR created_at <= $2
 	`,
 	}
 }
